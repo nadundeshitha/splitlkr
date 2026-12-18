@@ -548,6 +548,8 @@ export default function App() {
       {(showCreateGroup || editingGroup) && (
         <CreateGroupModal
           existingGroup={editingGroup}
+          isCloudMode={isCloudMode}
+          defaultMemberName={displayName || 'You'}
           onClose={() => {
             setShowCreateGroup(false);
             setEditingGroup(null);

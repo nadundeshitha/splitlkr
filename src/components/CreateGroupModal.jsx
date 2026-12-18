@@ -4,16 +4,26 @@ import { GROUP_TYPES, AVATAR_COLORS } from '../data/constants.js';
 import { generateId } from '../data/storage.js';
 import Avatar from './Avatar.jsx';
 
-export default function CreateGroupModal({ existingGroup, onClose, onSave, onDeleteGroup }) {
+export default function CreateGroupModal({
+  existingGroup,
+  isCloudMode = false,
+  defaultMemberName = 'You',
+  onClose,
+  onSave,
+  onDeleteGroup,
+}) {
   const isEditing = Boolean(existingGroup);
 
   const [name, setName] = useState(existingGroup?.name || '');
   const [type, setType] = useState(existingGroup?.type || 'trip');
   const [members, setMembers] = useState(
-    existingGroup?.members || [
-      { id: generateId('m'), name: 'You', color: AVATAR_COLORS[0], isMe: true },
-      { id: generateId('m'), name: '', color: AVATAR_COLORS[1] },
-    ]
+    existingGroup?.members ||
+      (isCloudMode
+        ? [{ id: generateId('m'), name: defaultMemberName || 'You', color: AVATAR_COLORS[0], isMe: true }]
+        : [
+            { id: generateId('m'), name: defaultMemberName || 'You', color: AVATAR_COLORS[0], isMe: true },
+            { id: generateId('m'), name: '', color: AVATAR_COLORS[1] },
+          ])
   );
   const [newMemberName, setNewMemberName] = useState('');
   const [error, setError] = useState('');
@@ -38,8 +48,8 @@ export default function CreateGroupModal({ existingGroup, onClose, onSave, onDel
   };
 
   const handleRemoveMember = (id) => {
-    if (members.length <= 2) {
-      setError('A group needs at least 2 members.');
+    if (members.length <= 1) {
+      setError('A group needs at least 1 member.');
       return;
     }
     setMembers((prev) => prev.filter((m) => m.id !== id));
@@ -55,8 +65,8 @@ export default function CreateGroupModal({ existingGroup, onClose, onSave, onDel
       .map((m) => ({ ...m, name: m.name.trim() }))
       .filter((m) => m.name.length > 0);
 
-    if (cleanedMembers.length < 2) {
-      setError('Add at least 2 members with names.');
+    if (cleanedMembers.length < 1) {
+      setError('Enter your name to create the group.');
       return;
     }
 
@@ -129,9 +139,14 @@ export default function CreateGroupModal({ existingGroup, onClose, onSave, onDel
 
           {/* Members List */}
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1.5">
-              Members ({members.length})
+            <label className="block text-xs font-bold text-slate-600 mb-1">
+              Members ({members.filter((m) => m.name.trim()).length})
             </label>
+            <p className="text-[11px] text-slate-500 mb-2">
+              {isCloudMode
+                ? 'Start with just yourself and share the invite link after creating — or add friends manually below.'
+                : 'Add friends now or edit the group later to add more people.'}
+            </p>
             <div className="space-y-2">
               {members.map((m, idx) => (
                 <div key={m.id} className="flex items-center gap-2">

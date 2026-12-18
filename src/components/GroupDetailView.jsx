@@ -214,6 +214,30 @@ export default function GroupDetailView({
         </div>
       </div>
 
+      {/* Solo Cloud Group Invite Nudge */}
+      {isCloudMode && group.inviteCode && group.members.length === 1 && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-indigo-950">Waiting for your friends to join!</p>
+              <p className="text-xs text-indigo-700">
+                Share invite code <strong className="tracking-wider">{group.inviteCode}</strong> or
+                send the WhatsApp link so they appear here live.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenInviteFriends}
+            className="shrink-0 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer"
+          >
+            Share Invite Link
+          </button>
+        </div>
+      )}
+
       {/* Tabs */}
       <div className="grid grid-cols-3 rounded-2xl bg-slate-200/70 p-1">
         {[
