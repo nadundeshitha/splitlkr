@@ -426,13 +426,16 @@ export default function App() {
   };
 
   const handleResetSampleData = () => {
-    if (!window.confirm('Reset local data back to the sample Sri Lanka trip & boarding data?')) {
+    if (
+      localData.groups.length > 0 &&
+      !window.confirm('Replace your current local groups with the sample Sri Lanka trip & boarding data?')
+    ) {
       return;
     }
     const seed = resetToSampleData();
     setLocalData(seed);
     if (!isCloudMode) setSelectedGroupId(null);
-    showToast('Sample data restored');
+    showToast('Sample trip loaded');
   };
 
   const displayName =
