@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'prompt',
+      registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',
         'icons/icon-192.png',
@@ -50,6 +50,10 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Activate new versions immediately on refresh & clear stale caches
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         // Precache every built static file so SplitLKR opens offline in airplane mode
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         runtimeCaching: [

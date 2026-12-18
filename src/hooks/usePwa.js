@@ -3,7 +3,8 @@ import { useRegisterSW } from 'virtual:pwa-register/react';
 
 /**
  * Custom hook managing all PWA capabilities:
- * 1. Service Worker registration, offline caching status, and new-version update prompts
+ * 1. Service Worker registration with automatic background updates (`autoUpdate`)
+ *    + checks for new versions whenever you reopen/focus the app
  * 2. Native browser "Install App" prompt (`beforeinstallprompt`) + iOS detection
  * 3. Live Online / Offline network indicator
  */
@@ -29,6 +30,16 @@ export function usePwa() {
     needRefresh: [needRefresh, setNeedRefresh],
     updateServiceWorker,
   } = useRegisterSW({
+    onRegisteredSW(_swUrl, registration) {
+      if (!registration) return;
+      // Check for a fresh version whenever the user returns to the app tab
+      const checkUpdate = () => {
+        if (document.visibilityState === 'visible' && navigator.onLine) {
+          registration.update().catch(() => {});
+        }
+      };
+      document.addEventListener('visibilitychange', checkUpdate);
+    },
     onRegisterError(err) {
       console.warn('PWA Service Worker registration skipped:', err);
     },
@@ -39,7 +50,6 @@ export function usePwa() {
     const handleOffline = () => setIsOnline(false);
 
     const handleBeforeInstallPrompt = (e) => {
-      // Prevent browser's default mini-infobar so we can show our own clean Install button
       e.preventDefault();
       setDeferredPrompt(e);
     };
@@ -49,16 +59,28 @@ export function usePwa() {
       setDeferredPrompt(null);
     };
 
+    // When a newly installed Service Worker takes over via skipWaiting,
+    // refresh the page once so the user immediately sees the new version.
+    let reloaded = false;
+    const hadController = Boolean(navigator.serviceWorker?.controller);
+    const handleControllerChange = () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
+    navigator.serviceWorker?.addEventListener('controllerchange', handleControllerChange);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      navigator.serviceWorker?.removeEventListener('controllerchange', handleControllerChange);
     };
   }, []);
 
