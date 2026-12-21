@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Handshake, ArrowRight } from 'lucide-react';
+import { X, Handshake, ArrowRight, Landmark, Copy, Check } from 'lucide-react';
 import { PAYMENT_METHODS, PaymentMethodIcon } from '../data/constants.jsx';
 import { formatLKR } from '../lib/currency.js';
 
@@ -16,6 +16,26 @@ export default function SettleUpModal({ group, initialTransfer, onClose, onSave 
   const [notes, setNotes] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [error, setError] = useState('');
+  const [copiedBank, setCopiedBank] = useState(false);
+
+  const recipientMember = group.members.find((m) => m.id === toId);
+  const recipientPaymentInfo = recipientMember?.paymentInfo?.trim() || '';
+
+  const handleCopyBank = async () => {
+    if (!recipientPaymentInfo) return;
+    try {
+      await navigator.clipboard.writeText(recipientPaymentInfo);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = recipientPaymentInfo;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedBank(true);
+    setTimeout(() => setCopiedBank(false), 1800);
+  };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -107,6 +127,32 @@ export default function SettleUpModal({ group, initialTransfer, onClose, onSave 
                   </select>
                 </div>
               </div>
+
+              {recipientPaymentInfo && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0 text-slate-700 dark:text-slate-200">
+                    <Landmark className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span className="truncate font-medium">{recipientPaymentInfo}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyBank}
+                    className="inline-flex items-center gap-1 shrink-0 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-teal-400 cursor-pointer"
+                  >
+                    {copiedBank ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">

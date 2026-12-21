@@ -7,10 +7,12 @@ import {
 } from './debtSimplifier.js';
 
 /**
- * Generates a clean, WhatsApp-ready settlement summary message for a group.
+ * Generates a concise, clean, professional WhatsApp settlement message
+ * with only essential details (and recipient bank details if saved).
  */
 export function buildWhatsAppSummary(group, expenses, useSimplified = true) {
-  const memberMap = Object.fromEntries(group.members.map((m) => [m.id, m.name]));
+  const memberMap = Object.fromEntries(group.members.map((m) => [m.id, m]));
+  const realExpenses = expenses.filter((e) => !e.isSettlement);
   const totalSpend = calculateGroupTotalSpend(expenses);
   const balances = calculateMemberBalances(group.members, expenses);
   const transfers = useSimplified
@@ -18,42 +20,48 @@ export function buildWhatsAppSummary(group, expenses, useSimplified = true) {
     : calculateDirectDebts(group.members, expenses);
 
   const lines = [];
-  lines.push(`*${group.name} — Settlement Summary*`);
-  lines.push(
-    `Total Spend: *${formatLKR(totalSpend)}* (${expenses.filter((e) => !e.isSettlement).length} expenses)`
-  );
-  lines.push('');
+  lines.push(`*${group.name}* — Expense Summary`);
+  lines.push(`Total: *${formatLKR(totalSpend)}* (${realExpenses.length} ${realExpenses.length === 1 ? 'bill' : 'bills'})`);
 
-  lines.push(`*Member Balances*`);
-  for (const m of group.members) {
-    const b = balances[m.id];
-    const status =
-      b.netBalance > 0.01
-        ? `gets back ${formatLKR(b.netBalance)}`
-        : b.netBalance < -0.01
-        ? `owes ${formatLKR(Math.abs(b.netBalance))}`
-        : `settled`;
-    lines.push(`- ${m.name}: ${status}`);
+  if (group.budget > 0) {
+    const remaining = group.budget - totalSpend;
+    lines.push(
+      remaining >= 0
+        ? `Budget: ${formatLKR(group.budget, { compactDecimals: true })} (${formatLKR(remaining, { compactDecimals: true })} left)`
+        : `Budget: ${formatLKR(group.budget, { compactDecimals: true })} (over by ${formatLKR(Math.abs(remaining), { compactDecimals: true })})`
+    );
   }
 
   lines.push('');
+
   if (transfers.length === 0) {
-    lines.push('*All settled up — no payments pending.*');
+    lines.push('*Status:* All settled — no payments due.');
   } else {
-    lines.push(
-      useSimplified
-        ? `*Transfers (${transfers.length} simplified payments)*`
-        : `*Direct Transfers (${transfers.length} payments)*`
-    );
+    lines.push('*Payments Due*');
     transfers.forEach((t, idx) => {
-      lines.push(
-        `${idx + 1}. *${memberMap[t.from]}* -> *${memberMap[t.to]}*: *${formatLKR(t.amount)}*`
-      );
+      const fromName = memberMap[t.from]?.name || 'Member';
+      const toMember = memberMap[t.to];
+      const toName = toMember?.name || 'Member';
+      lines.push(`${idx + 1}. ${fromName} -> ${toName}: *${formatLKR(t.amount)}*`);
+      if (toMember?.paymentInfo?.trim()) {
+        lines.push(`   Pay to: ${toMember.paymentInfo.trim()}`);
+      }
     });
   }
 
   lines.push('');
-  lines.push('_Shared via SplitLKR_');
+  lines.push('*Net Balances*');
+  for (const m of group.members) {
+    const b = balances[m.id];
+    const amt =
+      Math.abs(b.netBalance) < 0.01
+        ? 'Settled'
+        : formatLKR(b.netBalance, { showSign: true, compactDecimals: true });
+    lines.push(`- ${m.name}: ${amt}`);
+  }
+
+  lines.push('');
+  lines.push('Shared via SplitLKR');
   return lines.join('\n');
 }
 

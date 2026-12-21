@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Users, LogOut } from 'lucide-react';
+import { X, Plus, Trash2, Users, LogOut, Landmark, Target } from 'lucide-react';
 import { GROUP_TYPES, AVATAR_COLORS, GroupTypeIcon } from '../data/constants.jsx';
 import { generateId } from '../data/storage.js';
 import Avatar from './Avatar.jsx';
@@ -17,15 +17,33 @@ export default function CreateGroupModal({
 
   const [name, setName] = useState(existingGroup?.name || '');
   const [type, setType] = useState(existingGroup?.type || 'trip');
+  const [budget, setBudget] = useState(
+    existingGroup?.budget > 0 ? String(existingGroup.budget) : ''
+  );
   const [members, setMembers] = useState(
     existingGroup?.members ||
       (isCloudMode
-        ? [{ id: generateId('m'), name: defaultMemberName || 'You', color: AVATAR_COLORS[0], isMe: true }]
+        ? [
+            {
+              id: generateId('m'),
+              name: defaultMemberName || 'You',
+              color: AVATAR_COLORS[0],
+              paymentInfo: '',
+              isMe: true,
+            },
+          ]
         : [
-            { id: generateId('m'), name: defaultMemberName || 'You', color: AVATAR_COLORS[0], isMe: true },
-            { id: generateId('m'), name: '', color: AVATAR_COLORS[1] },
+            {
+              id: generateId('m'),
+              name: defaultMemberName || 'You',
+              color: AVATAR_COLORS[0],
+              paymentInfo: '',
+              isMe: true,
+            },
+            { id: generateId('m'), name: '', color: AVATAR_COLORS[1], paymentInfo: '' },
           ])
   );
+  const [expandedPaymentId, setExpandedPaymentId] = useState(null);
   const [newMemberName, setNewMemberName] = useState('');
   const [error, setError] = useState('');
 
@@ -38,14 +56,15 @@ export default function CreateGroupModal({
         id: generateId('m'),
         name: trimmed,
         color: AVATAR_COLORS[prev.length % AVATAR_COLORS.length],
+        paymentInfo: '',
       },
     ]);
     setNewMemberName('');
     setError('');
   };
 
-  const handleMemberNameChange = (id, val) => {
-    setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, name: val } : m)));
+  const handleUpdateMember = (id, patch) => {
+    setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   };
 
   const handleRemoveMember = (id) => {
@@ -63,7 +82,11 @@ export default function CreateGroupModal({
       return;
     }
     const cleanedMembers = members
-      .map((m) => ({ ...m, name: m.name.trim() }))
+      .map((m) => ({
+        ...m,
+        name: m.name.trim(),
+        paymentInfo: (m.paymentInfo || '').trim(),
+      }))
       .filter((m) => m.name.length > 0);
 
     if (cleanedMembers.length < 1) {
@@ -71,10 +94,14 @@ export default function CreateGroupModal({
       return;
     }
 
+    const budgetNum = Number(budget);
+    const parsedBudget = Number.isFinite(budgetNum) && budgetNum > 0 ? Math.round(budgetNum * 100) / 100 : null;
+
     onSave({
       id: existingGroup?.id || generateId('grp'),
       name: name.trim(),
       type,
+      budget: parsedBudget,
       simplifyDebts: existingGroup ? existingGroup.simplifyDebts : true,
       inviteCode: existingGroup?.inviteCode,
       createdAt: existingGroup?.createdAt || new Date().toISOString(),
@@ -143,46 +170,97 @@ export default function CreateGroupModal({
             </div>
           </div>
 
+          {/* Optional Group Budget */}
+          <div>
+            <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <Target className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              Group Budget (optional)
+            </label>
+            <div className="relative">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                Rs.
+              </span>
+              <input
+                type="number"
+                step="100"
+                min="0"
+                value={budget}
+                onChange={(e) => setBudget(e.target.value)}
+                placeholder="e.g., 50000 (leave blank for no limit)"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-10 pr-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Members + Optional Bank / Payment Info */}
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
               Members ({members.filter((m) => m.name.trim()).length})
             </label>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
-              {isCloudMode
-                ? 'Start solo and share the invite link after creating, or add names now.'
-                : 'Add friends now or edit the group anytime later.'}
+              Tap the bank icon on any member to save optional bank or payment details for 1-tap copy.
             </p>
-            <div className="space-y-2">
-              {members.map((m, idx) => (
-                <div key={m.id} className="flex items-center gap-2">
-                  <Avatar name={m.name || `M${idx + 1}`} color={m.color} size="sm" />
-                  <input
-                    type="text"
-                    value={m.name}
-                    onChange={(e) => handleMemberNameChange(m.id, e.target.value)}
-                    placeholder={idx === 0 ? 'Your name' : `Friend ${idx} name`}
-                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none"
-                  />
-                  {m.isMe && (
-                    <span className="rounded-lg bg-teal-50 dark:bg-teal-500/15 px-2 py-1 text-[10px] font-bold text-teal-700 dark:text-teal-300">
-                      YOU
-                    </span>
-                  )}
-                  {!m.isMe && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveMember(m.id)}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 cursor-pointer"
-                      title="Remove member"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
+            <div className="space-y-2.5">
+              {members.map((m, idx) => {
+                const hasPayment = Boolean((m.paymentInfo || '').trim());
+                const showPayInput = expandedPaymentId === m.id || hasPayment;
+
+                return (
+                  <div key={m.id} className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Avatar name={m.name || `M${idx + 1}`} color={m.color} size="sm" />
+                      <input
+                        type="text"
+                        value={m.name}
+                        onChange={(e) => handleUpdateMember(m.id, { name: e.target.value })}
+                        placeholder={idx === 0 ? 'Your name' : `Member ${idx + 1} name`}
+                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedPaymentId((prev) => (prev === m.id ? null : m.id))
+                        }
+                        className={`rounded-lg p-2 transition cursor-pointer ${
+                          hasPayment || expandedPaymentId === m.id
+                            ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400'
+                            : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600'
+                        }`}
+                        title="Add bank or payment details"
+                      >
+                        <Landmark className="w-4 h-4" />
+                      </button>
+                      {!m.isMe && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(m.id)}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 cursor-pointer"
+                          title="Remove member"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {showPayInput && (
+                      <div className="pl-10">
+                        <input
+                          type="text"
+                          value={m.paymentInfo || ''}
+                          onChange={(e) =>
+                            handleUpdateMember(m.id, { paymentInfo: e.target.value })
+                          }
+                          placeholder="Bank name & account no. or LankaQR / FriMi note"
+                          className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 focus:border-teal-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none"
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="mt-2.5 flex gap-2">
+            <div className="mt-3 flex gap-2">
               <input
                 type="text"
                 value={newMemberName}

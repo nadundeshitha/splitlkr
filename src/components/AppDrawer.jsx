@@ -237,9 +237,17 @@ export default function AppDrawer({
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="border-t border-slate-100 dark:border-slate-800 px-5 py-3 text-[11px] text-slate-400">
-          SplitLKR
+        {/* Footer: Version & Copyright */}
+        <div className="border-t border-slate-100 dark:border-slate-800 px-5 py-3.5 space-y-0.5">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span>
+              Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
+            </span>
+            <span className="text-[11px] font-medium text-slate-400">v1.2.0</span>
+          </div>
+          <p className="text-[10px] text-slate-400">
+            © {new Date().getFullYear()} Nadun Deshitha. All rights reserved.
+          </p>
         </div>
       </aside>
     </div>

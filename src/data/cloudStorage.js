@@ -90,6 +90,7 @@ export async function fetchCloudData(userId) {
       id: m.id,
       name: m.name,
       color: m.color,
+      paymentInfo: m.payment_info || '',
       userId: m.user_id,
       isMe: m.user_id === userId,
     });
@@ -100,6 +101,7 @@ export async function fetchCloudData(userId) {
     name: g.name,
     type: g.type,
     simplifyDebts: Boolean(g.simplify_debts),
+    budget: g.budget != null ? Number(g.budget) : null,
     inviteCode: g.invite_code,
     createdAt: g.created_at,
     members: membersByGroup[g.id] || [],
@@ -131,18 +133,19 @@ export async function upsertCloudGroup(groupObj, userId, isEditing) {
       name: groupObj.name,
       type: groupObj.type,
       simplify_debts: groupObj.simplifyDebts,
+      budget: groupObj.budget > 0 ? groupObj.budget : null,
       invite_code: inviteCode,
       created_by: userId,
     });
     if (grpErr) throw grpErr;
 
-    // Ensure the creator's member row carries their `user_id` so RLS recognizes them
     const memberRows = groupObj.members.map((m, idx) => ({
       id: m.id,
       group_id: groupObj.id,
       user_id: m.isMe || idx === 0 ? userId : m.userId || null,
       name: m.name,
       color: m.color || AVATAR_COLORS[idx % AVATAR_COLORS.length],
+      payment_info: m.paymentInfo || '',
     }));
 
     const { error: memErr } = await supabase.from('group_members').insert(memberRows);
@@ -154,6 +157,7 @@ export async function upsertCloudGroup(groupObj, userId, isEditing) {
         name: groupObj.name,
         type: groupObj.type,
         simplify_debts: groupObj.simplifyDebts,
+        budget: groupObj.budget > 0 ? groupObj.budget : null,
       })
       .eq('id', groupObj.id);
     if (grpErr) throw grpErr;
@@ -182,6 +186,7 @@ export async function upsertCloudGroup(groupObj, userId, isEditing) {
       user_id: m.userId ?? (m.isMe ? userId : null),
       name: m.name,
       color: m.color || AVATAR_COLORS[idx % AVATAR_COLORS.length],
+      payment_info: m.paymentInfo || '',
     }));
 
     const { error: upErr } = await supabase.from('group_members').upsert(upsertRows);

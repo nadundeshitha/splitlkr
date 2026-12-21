@@ -32,7 +32,7 @@ import AddExpenseModal from './components/AddExpenseModal.jsx';
 import SettleUpModal from './components/SettleUpModal.jsx';
 import CreateGroupModal from './components/CreateGroupModal.jsx';
 import ShareExportModal from './components/ShareExportModal.jsx';
-import AuthModal from './components/AuthModal.jsx';
+import AuthModal, { PENDING_JOIN_STORAGE_KEY } from './components/AuthModal.jsx';
 import JoinGroupModal from './components/JoinGroupModal.jsx';
 import InviteFriendsModal from './components/InviteFriendsModal.jsx';
 import RecurringBillsModal from './components/RecurringBillsModal.jsx';
@@ -141,13 +141,19 @@ export default function App() {
     saveAppData(localData);
   }, [localData]);
 
-  // Initial URL query check + arm home guard on first tap + popstate Back-button handler
+  // Initial URL query check + restore invite code after Google OAuth redirect + Back-button handler
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const joinCode = params.get('join');
     if (joinCode) {
       setPendingJoinCode(joinCode.trim().toUpperCase());
       window.history.replaceState({ splitlkr: 'sentinel' }, '', window.location.pathname);
+    } else {
+      const savedCode = sessionStorage.getItem(PENDING_JOIN_STORAGE_KEY);
+      if (savedCode) {
+        sessionStorage.removeItem(PENDING_JOIN_STORAGE_KEY);
+        setPendingJoinCode(savedCode);
+      }
     }
 
     const onFirstInteraction = () => {
@@ -295,7 +301,11 @@ export default function App() {
   ];
 
   const displayName =
-    cloudUser?.user_metadata?.display_name || cloudUser?.email?.split('@')[0] || '';
+    cloudUser?.user_metadata?.full_name ||
+    cloudUser?.user_metadata?.name ||
+    cloudUser?.user_metadata?.display_name ||
+    cloudUser?.email?.split('@')[0] ||
+    '';
 
   // --- Group Handlers ---
   const handleSaveGroup = async (groupObj) => {
@@ -729,6 +739,7 @@ export default function App() {
       {showAuthModal && (
         <AuthModal
           user={cloudUser}
+          pendingJoinCode={pendingJoinCode}
           onClose={() => setShowAuthModal(false)}
           onRefreshCloud={() => cloudUser && refreshCloud(cloudUser.id)}
           onSignedOut={() => {

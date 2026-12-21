@@ -14,6 +14,7 @@ create table if not exists public.groups (
   name text not null,
   type text not null default 'trip',
   simplify_debts boolean not null default true,
+  budget numeric(12, 2),
   invite_code text unique not null,
   created_by uuid references auth.users(id) on delete set null,
   created_at timestamptz not null default now()
@@ -29,6 +30,7 @@ create table if not exists public.group_members (
   user_id uuid references auth.users(id) on delete set null,
   name text not null,
   color text not null default 'bg-teal-600',
+  payment_info text default '',
   created_at timestamptz not null default now()
 );
 

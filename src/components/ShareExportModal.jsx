@@ -1,9 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { X, Copy, Check, FileSpreadsheet, FileJson, MessageCircle } from 'lucide-react';
+import {
+  X,
+  Copy,
+  Check,
+  FileSpreadsheet,
+  FileJson,
+  FileText,
+  MessageCircle,
+  Loader2,
+} from 'lucide-react';
 import { buildWhatsAppSummary, buildGroupCSV, triggerFileDownload } from '../lib/exporters.js';
+import { downloadGroupStatementPDF } from '../lib/pdfExporter.js';
 
 export default function ShareExportModal({ group, expenses, onClose }) {
   const [copied, setCopied] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const whatsappText = useMemo(
     () => buildWhatsAppSummary(group, expenses, group.simplifyDebts),
@@ -28,6 +39,15 @@ export default function ShareExportModal({ group, expenses, onClose }) {
   const handleOpenWhatsApp = () => {
     const url = `https://wa.me/?text=${encodeURIComponent(whatsappText)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDownloadPDF = async () => {
+    setGeneratingPdf(true);
+    try {
+      await downloadGroupStatementPDF(group, expenses);
+    } finally {
+      setGeneratingPdf(false);
+    }
   };
 
   const handleDownloadCSV = () => {
@@ -60,16 +80,17 @@ export default function ShareExportModal({ group, expenses, onClose }) {
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
+          {/* Concise WhatsApp Message Preview */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Settlement Summary
+                WhatsApp Summary
               </p>
               <span className="text-[11px] text-slate-400">
                 {group.simplifyDebts ? 'Simplified' : 'Direct'}
               </span>
             </div>
-            <pre className="whitespace-pre-wrap rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 font-sans text-xs text-slate-800 dark:text-slate-200 leading-relaxed max-h-60 overflow-y-auto">
+            <pre className="whitespace-pre-wrap rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 font-sans text-xs text-slate-800 dark:text-slate-200 leading-relaxed max-h-56 overflow-y-auto">
               {whatsappText}
             </pre>
 
@@ -91,21 +112,36 @@ export default function ShareExportModal({ group, expenses, onClose }) {
             </div>
           </div>
 
-          <div className="border-t border-slate-100 dark:border-slate-800 pt-4">
-            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-              Export Files
+          {/* Printable PDF + CSV + JSON Exports */}
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Download Statement
             </p>
+
+            <button
+              onClick={handleDownloadPDF}
+              disabled={generatingPdf}
+              className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 dark:bg-slate-800 border border-slate-800 dark:border-slate-700 py-2.5 text-xs font-bold text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+            >
+              {generatingPdf ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4 text-teal-400" />
+              )}
+              {generatingPdf ? 'Generating PDF...' : 'Download PDF Statement'}
+            </button>
+
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={handleDownloadCSV}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                CSV Spreadsheet
+                CSV Sheet
               </button>
               <button
                 onClick={handleDownloadGroupJSON}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <FileJson className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                 JSON File
