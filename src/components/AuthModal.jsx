@@ -176,7 +176,7 @@ export default function AuthModal({ user, onClose, onRefreshCloud, onSignedOut }
                     type="text"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g., Nadun"
+                    placeholder="Enter your name"
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
                     required
                   />

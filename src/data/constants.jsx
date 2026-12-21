@@ -51,7 +51,7 @@ export const PAYMENT_METHODS = [
 
 export const RECURRING_TEMPLATES = [
   { label: 'Monthly Rent', category: 'utilities', dayOfMonth: 1 },
-  { label: 'Electricity (CEB)', category: 'utilities', dayOfMonth: 15 },
+  { label: 'Electricity Bill', category: 'utilities', dayOfMonth: 15 },
   { label: 'Water Bill', category: 'utilities', dayOfMonth: 15 },
   { label: 'Internet / Wi-Fi', category: 'utilities', dayOfMonth: 20 },
   { label: 'Weekly Groceries', category: 'groceries', dayOfMonth: 1 },

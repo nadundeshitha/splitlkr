@@ -52,7 +52,7 @@ export default function JoinGroupModal({ initialCode = '', defaultName = '', onC
               type="text"
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="e.g., ELLA92"
+              placeholder="e.g., AB12CD"
               maxLength={10}
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-center text-xl font-extrabold tracking-[0.25em] uppercase text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
               required
@@ -67,7 +67,7 @@ export default function JoinGroupModal({ initialCode = '', defaultName = '', onC
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="e.g., Kasun"
+              placeholder="Enter your name"
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
               required
             />

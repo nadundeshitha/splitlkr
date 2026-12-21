@@ -114,7 +114,7 @@ export default function CreateGroupModal({
                 setName(e.target.value);
                 setError('');
               }}
-              placeholder="e.g., Ella Trip or Colombo Apartment"
+              placeholder="e.g., Weekend Trip, Shared Apartment, Dinner"
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
               required
             />

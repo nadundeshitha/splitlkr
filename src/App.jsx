@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ReceiptText, Cloud, Sun, Moon, Settings } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ReceiptText, Cloud, Menu, LogOut } from 'lucide-react';
 import {
   loadAppData,
   saveAppData,
@@ -36,7 +36,7 @@ import AuthModal from './components/AuthModal.jsx';
 import JoinGroupModal from './components/JoinGroupModal.jsx';
 import InviteFriendsModal from './components/InviteFriendsModal.jsx';
 import RecurringBillsModal from './components/RecurringBillsModal.jsx';
-import SettingsModal from './components/SettingsModal.jsx';
+import AppDrawer from './components/AppDrawer.jsx';
 
 export default function App() {
   const [localData, setLocalData] = useState(() => loadAppData());
@@ -49,7 +49,8 @@ export default function App() {
   const pwa = usePwa();
   const { dark, toggleDark } = useTheme();
 
-  // Modals state
+  // Overlays & Modals state
+  const [showDrawer, setShowDrawer] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
   const [showAddExpense, setShowAddExpense] = useState(false);
@@ -62,10 +63,28 @@ export default function App() {
   const [pendingJoinCode, setPendingJoinCode] = useState('');
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showRecurringModal, setShowRecurringModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   const isCloudMode = Boolean(cloudUser);
   const data = isCloudMode ? cloudData : localData;
+
+  // Keep a live ref of navigation/overlay state for the hardware Back button listener
+  const navRef = useRef({});
+  navRef.current = {
+    selectedGroupId,
+    showDrawer,
+    showCreateGroup,
+    editingGroup,
+    showAddExpense,
+    settleModalTransfer,
+    showShareExport,
+    showAuthModal,
+    showJoinModal,
+    showInviteModal,
+    showRecurringModal,
+    showExitConfirm,
+  };
+  const allowingExitRef = useRef(false);
 
   const showToast = useCallback((message, tone = 'success') => {
     setToast({ message, tone });
@@ -76,14 +95,109 @@ export default function App() {
     saveAppData(localData);
   }, [localData]);
 
+  // Detect `/?join=CODE` invite link before installing the Back-button history guard
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const joinCode = params.get('join');
     if (joinCode) {
       setPendingJoinCode(joinCode.trim().toUpperCase());
-      window.history.replaceState({}, '', window.location.pathname);
+      window.history.replaceState({ splitlkr: 'sentinel' }, '', window.location.pathname);
+    } else if (!window.history.state?.splitlkr) {
+      window.history.replaceState({ splitlkr: 'sentinel' }, '');
     }
+
+    // Push a single guard state on top so phone Back presses route inside the app
+    window.history.pushState({ splitlkr: 'guard' }, '');
+
+    const handlePopState = () => {
+      if (allowingExitRef.current) return;
+
+      const s = navRef.current;
+
+      // 1. If exit confirmation is already open, pressing Back again confirms leaving
+      if (s.showExitConfirm) {
+        allowingExitRef.current = true;
+        setShowExitConfirm(false);
+        window.history.back();
+        return;
+      }
+
+      // 2. Close any open modal or slide-out menu drawer first
+      if (s.showAddExpense) {
+        setShowAddExpense(false);
+        setOpenExpenseWithScan(false);
+        setEditingExpense(null);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.settleModalTransfer !== undefined) {
+        setSettleModalTransfer(undefined);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showCreateGroup || s.editingGroup) {
+        setShowCreateGroup(false);
+        setEditingGroup(null);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showShareExport) {
+        setShowShareExport(false);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showInviteModal) {
+        setShowInviteModal(false);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showRecurringModal) {
+        setShowRecurringModal(false);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showJoinModal) {
+        setShowJoinModal(false);
+        setPendingJoinCode('');
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showAuthModal) {
+        setShowAuthModal(false);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+      if (s.showDrawer) {
+        setShowDrawer(false);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+
+      // 3. If inside a group, return to the Home screen instead of closing the app
+      if (s.selectedGroupId) {
+        setSelectedGroupId(null);
+        window.history.pushState({ splitlkr: 'guard' }, '');
+        return;
+      }
+
+      // 4. Already on Home -> ask confirmation before leaving the app
+      setShowExitConfirm(true);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  const handleStayInApp = () => {
+    setShowExitConfirm(false);
+    window.history.pushState({ splitlkr: 'guard' }, '');
+  };
+
+  const handleConfirmLeaveApp = () => {
+    allowingExitRef.current = true;
+    setShowExitConfirm(false);
+    window.history.back();
+  };
 
   const refreshCloud = useCallback(
     async (userId) => {
@@ -439,25 +553,35 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
-      {/* Clean, Minimalist Top Header */}
+      {/* Clean Top Header: Hamburger + SplitLKR Logo on Left, Account on Right */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md safe-top">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-3">
-          <button
-            onClick={() => setSelectedGroupId(null)}
-            className="flex items-center gap-2.5 cursor-pointer min-w-0"
-          >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white">
-              <ReceiptText className="w-4 h-4" />
-            </div>
-            <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
-            </span>
-          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              onClick={() => setShowDrawer(true)}
+              className="rounded-xl p-2 -ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              aria-label="Open menu"
+              title="Menu & Settings"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <button
+              onClick={() => setSelectedGroupId(null)}
+              className="flex items-center gap-2 cursor-pointer min-w-0"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white">
+                <ReceiptText className="w-4 h-4" />
+              </div>
+              <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
+              </span>
+            </button>
+          </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
             <PwaHeaderButton pwa={pwa} />
 
-            {/* Account / Sync */}
             <button
               onClick={() => setShowAuthModal(true)}
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition cursor-pointer ${
@@ -467,27 +591,9 @@ export default function App() {
               }`}
             >
               <Cloud className="w-3.5 h-3.5" />
-              <span className="max-w-[84px] truncate">
+              <span className="max-w-[90px] truncate">
                 {isCloudMode ? displayName : 'Sign In'}
               </span>
-            </button>
-
-            {/* Quick Dark Mode Toggle */}
-            <button
-              onClick={toggleDark}
-              className="rounded-xl p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white transition cursor-pointer"
-              title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            >
-              {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            {/* Settings */}
-            <button
-              onClick={() => setShowSettingsModal(true)}
-              className="rounded-xl p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white transition cursor-pointer"
-              title="Settings & Backup"
-            >
-              <Settings className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -543,6 +649,26 @@ export default function App() {
           />
         )}
       </main>
+
+      {/* Left Slide-Over Navigation & Settings Drawer */}
+      <AppDrawer
+        open={showDrawer}
+        groups={data.groups}
+        selectedGroupId={selectedGroupId}
+        dark={dark}
+        onToggleDark={toggleDark}
+        isCloudMode={isCloudMode}
+        displayName={displayName}
+        userEmail={cloudUser?.email}
+        pwa={pwa}
+        onGoHome={() => setSelectedGroupId(null)}
+        onSelectGroup={(id) => setSelectedGroupId(id)}
+        onCreateGroup={() => setShowCreateGroup(true)}
+        onOpenAuth={() => setShowAuthModal(true)}
+        onExportBackup={handleExportAllBackup}
+        onImportBackup={handleImportBackup}
+        onClose={() => setShowDrawer(false)}
+      />
 
       {/* Modals */}
       {(showCreateGroup || editingGroup) && (
@@ -630,18 +756,37 @@ export default function App() {
         />
       )}
 
-      {showSettingsModal && (
-        <SettingsModal
-          dark={dark}
-          onToggleDark={toggleDark}
-          isCloudMode={isCloudMode}
-          userEmail={cloudUser?.email}
-          pwa={pwa}
-          onOpenAuth={() => setShowAuthModal(true)}
-          onExportBackup={handleExportAllBackup}
-          onImportBackup={handleImportBackup}
-          onClose={() => setShowSettingsModal(false)}
-        />
+      {/* Leave App Confirmation Dialog (triggered when pressing Back on Home screen) */}
+      {showExitConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
+          <div className="w-full max-w-xs rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center space-y-4">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+              <LogOut className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Leave SplitLKR?
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Are you sure you want to close the app?
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                onClick={handleStayInApp}
+                className="rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white hover:bg-teal-700 cursor-pointer"
+              >
+                Stay
+              </button>
+              <button
+                onClick={handleConfirmLeaveApp}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Leave
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Toast Notification */}
@@ -649,7 +794,9 @@ export default function App() {
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2">
           <div
             className={`rounded-2xl px-4 py-2.5 text-xs font-bold text-white shadow-lg ${
-              toast.tone === 'error' ? 'bg-rose-600' : 'bg-slate-900 dark:bg-slate-800 border border-slate-700'
+              toast.tone === 'error'
+                ? 'bg-rose-600'
+                : 'bg-slate-900 dark:bg-slate-800 border border-slate-700'
             }`}
           >
             {toast.message}

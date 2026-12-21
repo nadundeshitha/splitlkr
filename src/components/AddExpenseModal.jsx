@@ -369,7 +369,7 @@ export default function AddExpenseModal({
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="e.g., Dinner, Van Fuel, Electricity Bill"
+                placeholder="e.g., Dinner, Groceries, Transport, Rent"
                 className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
                 required
               />
