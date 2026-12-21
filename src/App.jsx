@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ReceiptText, Cloud, Menu, LogOut } from 'lucide-react';
+import { Cloud, Menu, LogOut } from 'lucide-react';
 import {
   loadAppData,
   saveAppData,
@@ -68,23 +68,69 @@ export default function App() {
   const isCloudMode = Boolean(cloudUser);
   const data = isCloudMode ? cloudData : localData;
 
-  // Keep a live ref of navigation/overlay state for the hardware Back button listener
-  const navRef = useRef({});
-  navRef.current = {
+  // Refs for reliable mobile Chrome Back-button navigation
+  const homeGuardArmedRef = useRef(false);
+  const allowingExitRef = useRef(false);
+  const stateRef = useRef({});
+  stateRef.current = {
     selectedGroupId,
-    showDrawer,
-    showCreateGroup,
-    editingGroup,
-    showAddExpense,
-    settleModalTransfer,
-    showShareExport,
-    showAuthModal,
-    showJoinModal,
-    showInviteModal,
-    showRecurringModal,
     showExitConfirm,
   };
-  const allowingExitRef = useRef(false);
+
+  const closeAllOverlays = useCallback(() => {
+    setShowDrawer(false);
+    setShowCreateGroup(false);
+    setEditingGroup(null);
+    setShowAddExpense(false);
+    setOpenExpenseWithScan(false);
+    setEditingExpense(null);
+    setSettleModalTransfer(undefined);
+    setShowShareExport(false);
+    setShowAuthModal(false);
+    setShowJoinModal(false);
+    setShowInviteModal(false);
+    setShowRecurringModal(false);
+  }, []);
+
+  /**
+   * Arm the `#home` history entry inside a real user gesture (required by Chrome Android's
+   * History Manipulation Intervention, which ignores pushState calls made before user interaction).
+   */
+  const ensureHomeGuardArmed = useCallback(() => {
+    if (homeGuardArmedRef.current) return;
+    homeGuardArmedRef.current = true;
+    window.history.replaceState({ splitlkr: 'sentinel' }, '', window.location.pathname);
+    window.history.pushState({ splitlkr: 'home' }, '', '#home');
+  }, []);
+
+  /**
+   * Navigate into a group with a real history entry (`#group/<id>`) pushed on tap
+   * so Android's Back button cleanly pops back to Home (`#home`).
+   */
+  const navigateToGroup = useCallback(
+    (groupId) => {
+      ensureHomeGuardArmed();
+      setShowExitConfirm(false);
+      setSelectedGroupId(groupId);
+      if (window.location.hash !== `#group/${groupId}`) {
+        window.history.pushState({ splitlkr: 'group', groupId }, '', `#group/${groupId}`);
+      }
+    },
+    [ensureHomeGuardArmed]
+  );
+
+  /**
+   * Return to Home screen from inside a group (keeps history cleanly aligned).
+   */
+  const navigateToHome = useCallback(() => {
+    closeAllOverlays();
+    setShowExitConfirm(false);
+    if (window.location.hash.startsWith('#group/')) {
+      window.history.back();
+    } else {
+      setSelectedGroupId(null);
+    }
+  }, [closeAllOverlays]);
 
   const showToast = useCallback((message, tone = 'success') => {
     setToast({ message, tone });
@@ -95,102 +141,71 @@ export default function App() {
     saveAppData(localData);
   }, [localData]);
 
-  // Detect `/?join=CODE` invite link before installing the Back-button history guard
+  // Initial URL query check + arm home guard on first tap + popstate Back-button handler
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const joinCode = params.get('join');
     if (joinCode) {
       setPendingJoinCode(joinCode.trim().toUpperCase());
       window.history.replaceState({ splitlkr: 'sentinel' }, '', window.location.pathname);
-    } else if (!window.history.state?.splitlkr) {
-      window.history.replaceState({ splitlkr: 'sentinel' }, '');
     }
 
-    // Push a single guard state on top so phone Back presses route inside the app
-    window.history.pushState({ splitlkr: 'guard' }, '');
+    const onFirstInteraction = () => {
+      ensureHomeGuardArmed();
+    };
 
     const handlePopState = () => {
       if (allowingExitRef.current) return;
 
-      const s = navRef.current;
+      const hash = window.location.hash;
+      const { selectedGroupId: currentGroup, showExitConfirm: exitOpen } = stateRef.current;
 
-      // 1. If exit confirmation is already open, pressing Back again confirms leaving
-      if (s.showExitConfirm) {
+      // 1. If we landed on a group URL (e.g., browser Forward button)
+      if (hash.startsWith('#group/')) {
+        const gid = hash.slice('#group/'.length);
+        setSelectedGroupId(gid || null);
+        setShowExitConfirm(false);
+        return;
+      }
+
+      // 2. If user was inside a group and tapped Back -> cleanly return to Home!
+      if (currentGroup) {
+        closeAllOverlays();
+        setSelectedGroupId(null);
+        setShowExitConfirm(false);
+        return;
+      }
+
+      // 3. Already on Home and user tapped Back a second time while prompt is visible -> leave app
+      if (exitOpen) {
         allowingExitRef.current = true;
         setShowExitConfirm(false);
         window.history.back();
         return;
       }
 
-      // 2. Close any open modal or slide-out menu drawer first
-      if (s.showAddExpense) {
-        setShowAddExpense(false);
-        setOpenExpenseWithScan(false);
-        setEditingExpense(null);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
+      // 4. On Home and tapped Back (popped from `#home` to sentinel) -> ask confirmation!
+      if (!hash || hash === '#') {
+        closeAllOverlays();
+        setShowExitConfirm(true);
       }
-      if (s.settleModalTransfer !== undefined) {
-        setSettleModalTransfer(undefined);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showCreateGroup || s.editingGroup) {
-        setShowCreateGroup(false);
-        setEditingGroup(null);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showShareExport) {
-        setShowShareExport(false);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showInviteModal) {
-        setShowInviteModal(false);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showRecurringModal) {
-        setShowRecurringModal(false);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showJoinModal) {
-        setShowJoinModal(false);
-        setPendingJoinCode('');
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showAuthModal) {
-        setShowAuthModal(false);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-      if (s.showDrawer) {
-        setShowDrawer(false);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-
-      // 3. If inside a group, return to the Home screen instead of closing the app
-      if (s.selectedGroupId) {
-        setSelectedGroupId(null);
-        window.history.pushState({ splitlkr: 'guard' }, '');
-        return;
-      }
-
-      // 4. Already on Home -> ask confirmation before leaving the app
-      setShowExitConfirm(true);
     };
 
+    window.addEventListener('pointerdown', onFirstInteraction, { once: true, passive: true });
+    window.addEventListener('keydown', onFirstInteraction, { once: true });
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+
+    return () => {
+      window.removeEventListener('pointerdown', onFirstInteraction);
+      window.removeEventListener('keydown', onFirstInteraction);
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [ensureHomeGuardArmed, closeAllOverlays]);
 
   const handleStayInApp = () => {
     setShowExitConfirm(false);
-    window.history.pushState({ splitlkr: 'guard' }, '');
+    // Runs inside a real user tap so Chrome honors this re-armed `#home` entry
+    window.history.pushState({ splitlkr: 'home' }, '', '#home');
   };
 
   const handleConfirmLeaveApp = () => {
@@ -296,7 +311,7 @@ export default function App() {
         await refreshCloud(cloudUser.id);
         setShowCreateGroup(false);
         setEditingGroup(null);
-        setSelectedGroupId(saved.id);
+        navigateToGroup(saved.id);
         showToast(exists ? 'Group updated' : `Created "${saved.name}"`);
       } catch (err) {
         showToast(err.message || 'Failed to save group', 'error');
@@ -313,7 +328,7 @@ export default function App() {
     }));
     setShowCreateGroup(false);
     setEditingGroup(null);
-    setSelectedGroupId(groupObj.id);
+    navigateToGroup(groupObj.id);
     showToast(exists ? 'Group updated' : `Created "${groupObj.name}"`);
   };
 
@@ -326,7 +341,7 @@ export default function App() {
         await deleteCloudGroup(groupId);
         await refreshCloud(cloudUser.id);
         setEditingGroup(null);
-        setSelectedGroupId(null);
+        navigateToHome();
         showToast('Group deleted');
       } catch (err) {
         showToast(err.message || 'Failed to delete group', 'error');
@@ -341,7 +356,7 @@ export default function App() {
       activities: prev.activities.filter((a) => a.groupId !== groupId),
     }));
     setEditingGroup(null);
-    setSelectedGroupId(null);
+    navigateToHome();
     showToast('Group deleted');
   };
 
@@ -358,7 +373,7 @@ export default function App() {
       await leaveCloudGroup(groupId, cloudUser.id, displayName);
       await refreshCloud(cloudUser.id);
       setEditingGroup(null);
-      setSelectedGroupId(null);
+      navigateToHome();
       showToast(`Left "${target?.name}"`);
     } catch (err) {
       showToast(err.message || 'Could not leave group', 'error');
@@ -502,7 +517,7 @@ export default function App() {
     const res = await joinCloudGroupByCode(inviteCode, name);
     await refreshCloud(cloudUser.id);
     setPendingJoinCode('');
-    setSelectedGroupId(res.group_id);
+    navigateToGroup(res.group_id);
     showToast(res.already_member ? `Opened "${res.group_name}"` : `Joined "${res.group_name}"`);
   };
 
@@ -547,35 +562,29 @@ export default function App() {
       return;
     }
     setLocalData(imported);
-    if (!isCloudMode) setSelectedGroupId(null);
+    if (!isCloudMode) navigateToHome();
     showToast('Backup restored');
   };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
-      {/* Clean Top Header: Hamburger + SplitLKR Logo on Left, Account on Right */}
+      {/* Crisp Minimal Top Header: 3-Line Menu + Clickable SplitLKR Wordmark */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md safe-top">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-3">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <button
               onClick={() => setShowDrawer(true)}
-              className="rounded-xl p-2 -ml-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              className="rounded-xl p-2 -ml-1.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer"
               aria-label="Open menu"
-              title="Menu & Settings"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             <button
-              onClick={() => setSelectedGroupId(null)}
-              className="flex items-center gap-2 cursor-pointer min-w-0"
+              onClick={navigateToHome}
+              className="rounded-lg px-1.5 py-1 text-lg font-extrabold tracking-tight text-slate-900 dark:text-white hover:opacity-80 transition cursor-pointer"
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white">
-                <ReceiptText className="w-4 h-4" />
-              </div>
-              <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
-                Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
-              </span>
+              Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
             </button>
           </div>
 
@@ -608,7 +617,7 @@ export default function App() {
             isCloudMode={isCloudMode}
             cloudLoading={cloudLoading}
             localGroupCount={localData.groups.length}
-            onSelectGroup={(id) => setSelectedGroupId(id)}
+            onSelectGroup={navigateToGroup}
             onOpenCreateGroup={() => setShowCreateGroup(true)}
             onOpenJoinGroup={() => {
               setPendingJoinCode('');
@@ -623,7 +632,7 @@ export default function App() {
             expenses={activeGroupExpenses}
             activities={activeGroupActivities}
             isCloudMode={isCloudMode}
-            onBack={() => setSelectedGroupId(null)}
+            onBack={navigateToHome}
             onToggleSimplify={handleToggleSimplify}
             onOpenAddExpense={() => {
               setEditingExpense(null);
@@ -650,7 +659,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Left Slide-Over Navigation & Settings Drawer */}
+      {/* Smooth Slide-Over Left Navigation & Settings Drawer */}
       <AppDrawer
         open={showDrawer}
         groups={data.groups}
@@ -661,8 +670,8 @@ export default function App() {
         displayName={displayName}
         userEmail={cloudUser?.email}
         pwa={pwa}
-        onGoHome={() => setSelectedGroupId(null)}
-        onSelectGroup={(id) => setSelectedGroupId(id)}
+        onGoHome={navigateToHome}
+        onSelectGroup={navigateToGroup}
         onCreateGroup={() => setShowCreateGroup(true)}
         onOpenAuth={() => setShowAuthModal(true)}
         onExportBackup={handleExportAllBackup}
@@ -723,7 +732,7 @@ export default function App() {
           onClose={() => setShowAuthModal(false)}
           onRefreshCloud={() => cloudUser && refreshCloud(cloudUser.id)}
           onSignedOut={() => {
-            setSelectedGroupId(null);
+            navigateToHome();
             showToast('Signed out');
           }}
         />
@@ -758,7 +767,7 @@ export default function App() {
 
       {/* Leave App Confirmation Dialog (triggered when pressing Back on Home screen) */}
       {showExitConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-[2px] p-4">
           <div className="w-full max-w-xs rounded-3xl bg-white dark:bg-slate-900 p-5 shadow-2xl border border-slate-200 dark:border-slate-800 text-center space-y-4">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
               <LogOut className="w-5 h-5" />
