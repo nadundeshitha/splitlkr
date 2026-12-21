@@ -71,7 +71,7 @@ export async function checkScannerServerStatus() {
     return {
       available: true,
       configured: Boolean(data.configured),
-      model: data.model || 'gemini-2.5-flash',
+      model: data.model || 'gemini-3.5-flash-lite',
     };
   } catch {
     return { available: false, configured: false };

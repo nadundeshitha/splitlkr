@@ -121,7 +121,7 @@ export default function ReceiptScannerPanel({
                   }`}
                 >
                   {serverStatus.configured
-                    ? 'Gemini 2.5 Ready'
+                    ? 'Gemini AI Ready'
                     : personalKey.trim()
                     ? 'Personal Key Active'
                     : 'Key Needed'}
