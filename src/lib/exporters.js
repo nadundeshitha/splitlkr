@@ -18,11 +18,13 @@ export function buildWhatsAppSummary(group, expenses, useSimplified = true) {
     : calculateDirectDebts(group.members, expenses);
 
   const lines = [];
-  lines.push(`🧾 *${group.name} — Settlement Summary*`);
-  lines.push(`Total Group Spend: *${formatLKR(totalSpend)}* (${expenses.filter((e) => !e.isSettlement).length} expenses)`);
+  lines.push(`*${group.name} — Settlement Summary*`);
+  lines.push(
+    `Total Spend: *${formatLKR(totalSpend)}* (${expenses.filter((e) => !e.isSettlement).length} expenses)`
+  );
   lines.push('');
 
-  lines.push(`📊 *Member Balances*`);
+  lines.push(`*Member Balances*`);
   for (const m of group.members) {
     const b = balances[m.id];
     const status =
@@ -30,34 +32,31 @@ export function buildWhatsAppSummary(group, expenses, useSimplified = true) {
         ? `gets back ${formatLKR(b.netBalance)}`
         : b.netBalance < -0.01
         ? `owes ${formatLKR(Math.abs(b.netBalance))}`
-        : `settled up ✅`;
-    lines.push(`• ${m.name}: ${status}`);
+        : `settled`;
+    lines.push(`- ${m.name}: ${status}`);
   }
 
   lines.push('');
   if (transfers.length === 0) {
-    lines.push('🎉 *All settled up! Nobody owes anything.*');
+    lines.push('*All settled up — no payments pending.*');
   } else {
     lines.push(
       useSimplified
-        ? `💸 *Suggested Transfers (Simplified — ${transfers.length} payments)*`
-        : `💸 *Direct Transfers (${transfers.length} payments)*`
+        ? `*Transfers (${transfers.length} simplified payments)*`
+        : `*Direct Transfers (${transfers.length} payments)*`
     );
     transfers.forEach((t, idx) => {
       lines.push(
-        `${idx + 1}. *${memberMap[t.from]}* ➡️ *${memberMap[t.to]}*: *${formatLKR(t.amount)}*`
+        `${idx + 1}. *${memberMap[t.from]}* -> *${memberMap[t.to]}*: *${formatLKR(t.amount)}*`
       );
     });
   }
 
   lines.push('');
-  lines.push('_Generated with SplitLKR_');
+  lines.push('_Shared via SplitLKR_');
   return lines.join('\n');
 }
 
-/**
- * Builds a CSV string of all expenses & settlements in a group (opens cleanly in Excel / Google Sheets).
- */
 export function buildGroupCSV(group, expenses) {
   const memberMap = Object.fromEntries(group.members.map((m) => [m.id, m.name]));
 

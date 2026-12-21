@@ -13,19 +13,16 @@ export default function ShareExportModal({ group, expenses, onClose }) {
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(whatsappText);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
     } catch {
-      // Fallback for older browsers
       const ta = document.createElement('textarea');
       ta.value = whatsappText;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
       document.body.removeChild(ta);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
     }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2200);
   };
 
   const handleOpenWhatsApp = () => {
@@ -50,28 +47,29 @@ export default function ShareExportModal({ group, expenses, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-extrabold text-slate-900">Share & Export Group</h2>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200/80 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-5 py-4">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">Share & Export</h2>
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
-          {/* WhatsApp Message Preview */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <p className="text-xs font-bold text-slate-700">WhatsApp Settlement Summary</p>
+              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Settlement Summary
+              </p>
               <span className="text-[11px] text-slate-400">
-                {group.simplifyDebts ? 'Simplified debts' : 'Direct debts'}
+                {group.simplifyDebts ? 'Simplified' : 'Direct'}
               </span>
             </div>
-            <pre className="whitespace-pre-wrap rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5 font-sans text-xs text-slate-800 leading-relaxed max-h-60 overflow-y-auto">
+            <pre className="whitespace-pre-wrap rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-3.5 font-sans text-xs text-slate-800 dark:text-slate-200 leading-relaxed max-h-60 overflow-y-auto">
               {whatsappText}
             </pre>
 
@@ -81,35 +79,36 @@ export default function ShareExportModal({ group, expenses, onClose }) {
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
               >
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                {copied ? 'Copied!' : 'Copy Message'}
+                {copied ? 'Copied' : 'Copy Text'}
               </button>
               <button
                 onClick={handleOpenWhatsApp}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 cursor-pointer"
               >
                 <MessageCircle className="w-4 h-4" />
-                Open WhatsApp
+                WhatsApp
               </button>
             </div>
           </div>
 
-          {/* File Exports */}
-          <div className="border-t border-slate-100 pt-4">
-            <p className="text-xs font-bold text-slate-700 mb-2">Export Files</p>
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-4">
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+              Export Files
+            </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 onClick={handleDownloadCSV}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-                Download CSV
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                CSV Spreadsheet
               </button>
               <button
                 onClick={handleDownloadGroupJSON}
-                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
               >
-                <FileJson className="w-4 h-4 text-indigo-600" />
-                Group JSON
+                <FileJson className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                JSON File
               </button>
             </div>
           </div>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Users } from 'lucide-react';
-import { GROUP_TYPES, AVATAR_COLORS } from '../data/constants.js';
+import { X, Plus, Trash2, Users, LogOut } from 'lucide-react';
+import { GROUP_TYPES, AVATAR_COLORS, GroupTypeIcon } from '../data/constants.jsx';
 import { generateId } from '../data/storage.js';
 import Avatar from './Avatar.jsx';
 
@@ -11,6 +11,7 @@ export default function CreateGroupModal({
   onClose,
   onSave,
   onDeleteGroup,
+  onLeaveGroup,
 }) {
   const isEditing = Boolean(existingGroup);
 
@@ -58,7 +59,7 @@ export default function CreateGroupModal({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Please enter a group name (e.g., "Mirissa Surf Trip").');
+      setError('Please enter a group name.');
       return;
     }
     const cleanedMembers = members
@@ -75,26 +76,27 @@ export default function CreateGroupModal({
       name: name.trim(),
       type,
       simplifyDebts: existingGroup ? existingGroup.simplifyDebts : true,
+      inviteCode: existingGroup?.inviteCode,
       createdAt: existingGroup?.createdAt || new Date().toISOString(),
       members: cleanedMembers,
     });
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col border border-slate-200/80 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-100 text-teal-700">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400">
               <Users className="w-4 h-4" />
             </div>
-            <h2 className="text-base font-extrabold text-slate-900">
-              {isEditing ? 'Edit Group & Members' : 'Create a New Group'}
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              {isEditing ? 'Group Settings' : 'New Group'}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -102,7 +104,9 @@ export default function CreateGroupModal({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">Group Name</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              Group Name
+            </label>
             <input
               type="text"
               value={name}
@@ -110,14 +114,16 @@ export default function CreateGroupModal({
                 setName(e.target.value);
                 setError('');
               }}
-              placeholder="e.g., Mirissa Weekend Trip or Nugegoda Boarding"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+              placeholder="e.g., Ella Trip or Colombo Apartment"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
               required
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1.5">Group Type</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+              Type
+            </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {GROUP_TYPES.map((gt) => (
                 <button
@@ -126,26 +132,25 @@ export default function CreateGroupModal({
                   onClick={() => setType(gt.id)}
                   className={`flex flex-col items-center justify-center rounded-xl border p-2.5 text-center transition cursor-pointer ${
                     type === gt.id
-                      ? 'border-teal-500 bg-teal-50 text-teal-900'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      ? 'border-teal-500 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <span className="text-xl">{gt.emoji}</span>
-                  <span className="mt-1 text-xs font-bold">{gt.label}</span>
+                  <GroupTypeIcon type={gt.id} className="w-5 h-5" />
+                  <span className="mt-1.5 text-xs font-semibold">{gt.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Members List */}
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
               Members ({members.filter((m) => m.name.trim()).length})
             </label>
-            <p className="text-[11px] text-slate-500 mb-2">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">
               {isCloudMode
-                ? 'Start with just yourself and share the invite link after creating — or add friends manually below.'
-                : 'Add friends now or edit the group later to add more people.'}
+                ? 'Start solo and share the invite link after creating, or add names now.'
+                : 'Add friends now or edit the group anytime later.'}
             </p>
             <div className="space-y-2">
               {members.map((m, idx) => (
@@ -156,10 +161,10 @@ export default function CreateGroupModal({
                     value={m.name}
                     onChange={(e) => handleMemberNameChange(m.id, e.target.value)}
                     placeholder={idx === 0 ? 'Your name' : `Friend ${idx} name`}
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-800 focus:border-teal-500 focus:outline-none"
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none"
                   />
                   {m.isMe && (
-                    <span className="rounded-lg bg-teal-50 px-2 py-1 text-[10px] font-bold text-teal-700">
+                    <span className="rounded-lg bg-teal-50 dark:bg-teal-500/15 px-2 py-1 text-[10px] font-bold text-teal-700 dark:text-teal-300">
                       YOU
                     </span>
                   )}
@@ -167,7 +172,7 @@ export default function CreateGroupModal({
                     <button
                       type="button"
                       onClick={() => handleRemoveMember(m.id)}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 cursor-pointer"
                       title="Remove member"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -177,7 +182,6 @@ export default function CreateGroupModal({
               ))}
             </div>
 
-            {/* Quick Add Member */}
             <div className="mt-2.5 flex gap-2">
               <input
                 type="text"
@@ -189,13 +193,13 @@ export default function CreateGroupModal({
                     handleAddMember();
                   }
                 }}
-                placeholder="Add another friend's name..."
-                className="flex-1 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm text-slate-800 focus:border-teal-500 focus:bg-white focus:outline-none"
+                placeholder="Add member name..."
+                className="flex-1 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 px-3 py-2 text-sm text-slate-800 dark:text-white focus:border-teal-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddMember}
-                className="inline-flex items-center gap-1 rounded-xl bg-slate-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-900 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-xl bg-slate-900 dark:bg-slate-700 px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add
@@ -204,37 +208,47 @@ export default function CreateGroupModal({
           </div>
 
           {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
               {error}
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
-            {isEditing && onDeleteGroup ? (
-              <button
-                type="button"
-                onClick={() => onDeleteGroup(existingGroup.id)}
-                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
-              >
-                Delete Group
-              </button>
-            ) : (
-              <div />
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-2">
+              {isEditing && isCloudMode && onLeaveGroup && existingGroup.members.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => onLeaveGroup(existingGroup.id)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Leave
+                </button>
+              )}
+              {isEditing && onDeleteGroup && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteGroup(existingGroup.id)}
+                  className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 cursor-pointer"
+                >
+                  Delete
+                </button>
+              )}
+            </div>
 
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                className="rounded-xl border border-slate-200 dark:border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-700 cursor-pointer"
+                className="rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-teal-700 cursor-pointer"
               >
-                {isEditing ? 'Save Changes' : 'Create Group'}
+                {isEditing ? 'Save' : 'Create'}
               </button>
             </div>
           </div>

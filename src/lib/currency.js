@@ -1,10 +1,23 @@
 /**
- * Currency & Precision Helpers (LKR-first)
- *
- * Why cents? JavaScript floating-point math can produce 0.1 + 0.2 = 0.30000000000000004.
- * Converting rupees -> integer cents for calculations guarantees every split adds up
- * to the exact rupee and cent!
+ * Currency, Quick Calculator & Multi-Currency Helpers (LKR-first)
  */
+
+export const SUPPORTED_CURRENCIES = [
+  { code: 'LKR', symbol: 'Rs.', name: 'Sri Lankan Rupee', defaultRateToLKR: 1 },
+  { code: 'USD', symbol: '$', name: 'US Dollar', defaultRateToLKR: 295 },
+  { code: 'EUR', symbol: '€', name: 'Euro', defaultRateToLKR: 320 },
+  { code: 'GBP', symbol: '£', name: 'British Pound', defaultRateToLKR: 375 },
+  { code: 'THB', symbol: '฿', name: 'Thai Baht', defaultRateToLKR: 8.6 },
+  { code: 'INR', symbol: '₹', name: 'Indian Rupee', defaultRateToLKR: 3.5 },
+  { code: 'MYR', symbol: 'RM', name: 'Malaysian Ringgit', defaultRateToLKR: 66 },
+  { code: 'SGD', symbol: 'S$', name: 'Singapore Dollar', defaultRateToLKR: 220 },
+  { code: 'AUD', symbol: 'A$', name: 'Australian Dollar', defaultRateToLKR: 190 },
+  { code: 'AED', symbol: 'AED', name: 'UAE Dirham', defaultRateToLKR: 80 },
+];
+
+export function getCurrencyMeta(code) {
+  return SUPPORTED_CURRENCIES.find((c) => c.code === code) || SUPPORTED_CURRENCIES[0];
+}
 
 export function toCents(amount) {
   const num = Number(amount);
@@ -17,10 +30,76 @@ export function fromCents(cents) {
 }
 
 /**
- * Format an amount in Sri Lankan Rupees, e.g.:
- * formatLKR(12450) -> "Rs. 12,450.00"
- * formatLKR(12450, { compactDecimals: true }) -> "Rs. 12,450"
+ * Safely evaluate simple arithmetic in amount inputs (e.g., "2500 + 850", "1200 * 3 - 200")
+ * without using eval()! Supports +, -, *, /, parentheses, and decimals.
  */
+export function evaluateAmountExpression(input) {
+  const raw = String(input ?? '').trim().replace(/,/g, '');
+  if (!raw) return null;
+
+  // Fast path: plain number
+  if (/^-?\d+(\.\d+)?$/.test(raw)) {
+    const num = Number(raw);
+    return Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
+  }
+
+  // Only allow digits, decimal points, whitespace, and basic operators
+  if (!/^[\d\s.+\-*/()]+$/.test(raw)) return null;
+
+  try {
+    const tokens = raw.match(/\d+(\.\d+)?|[+\-*/()]/g);
+    if (!tokens || tokens.length === 0) return null;
+
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+
+    const parseExpr = () => {
+      let left = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume();
+        const right = parseTerm();
+        left = op === '+' ? left + right : left - right;
+      }
+      return left;
+    };
+
+    const parseTerm = () => {
+      let left = parseFactor();
+      while (peek() === '*' || peek() === '/') {
+        const op = consume();
+        const right = parseFactor();
+        if (op === '/' && right === 0) throw new Error('Division by zero');
+        left = op === '*' ? left * right : left / right;
+      }
+      return left;
+    };
+
+    const parseFactor = () => {
+      if (peek() === '(') {
+        consume();
+        const val = parseExpr();
+        if (consume() !== ')') throw new Error('Mismatched parenthesis');
+        return val;
+      }
+      if (peek() === '-') {
+        consume();
+        return -parseFactor();
+      }
+      const tok = consume();
+      const num = Number(tok);
+      if (!Number.isFinite(num)) throw new Error('Invalid token');
+      return num;
+    };
+
+    const val = parseExpr();
+    if (pos !== tokens.length || !Number.isFinite(val)) return null;
+    return Math.round(val * 100) / 100;
+  } catch {
+    return null;
+  }
+}
+
 export function formatLKR(amount, options = {}) {
   const { showSign = false, compactDecimals = false } = options;
   const num = Number(amount) || 0;

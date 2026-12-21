@@ -206,6 +206,26 @@ export async function deleteCloudGroup(groupId) {
   if (error) throw error;
 }
 
+/**
+ * Leave a cloud group without deleting it for other members.
+ * Unlinks the user's account from their member row so historical expense balances stay intact.
+ */
+export async function leaveCloudGroup(groupId, userId, displayName) {
+  if (!supabase || !userId) return;
+  const { error } = await supabase
+    .from('group_members')
+    .update({ user_id: null })
+    .eq('group_id', groupId)
+    .eq('user_id', userId);
+  if (error) throw error;
+
+  await addCloudActivity(
+    groupId,
+    'group_updated',
+    `${displayName || 'A member'} left the group`
+  ).catch(() => {});
+}
+
 export async function upsertCloudExpense(expenseObj, userId) {
   if (!supabase) return;
   const { error } = await supabase

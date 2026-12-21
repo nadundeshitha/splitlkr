@@ -1,17 +1,18 @@
 import React, { useMemo, useState } from 'react';
-import { X, Plus, Trash2, Users, Camera, Check } from 'lucide-react';
-import { EXPENSE_CATEGORIES, SPLIT_MODES } from '../data/constants.js';
+import { X, Plus, Trash2, Users, Camera, Check, Calculator } from 'lucide-react';
+import { EXPENSE_CATEGORIES, SPLIT_MODES, CategoryIcon } from '../data/constants.jsx';
 import { calculateExpenseSplits, validatePayers } from '../lib/splitEngine.js';
-import { formatLKR } from '../lib/currency.js';
+import {
+  formatLKR,
+  SUPPORTED_CURRENCIES,
+  getCurrencyMeta,
+  evaluateAmountExpression,
+} from '../lib/currency.js';
 import { generateId } from '../data/storage.js';
 import { normalizeScannedReceipt } from '../lib/receiptScanner.js';
 import Avatar from './Avatar.jsx';
 import ReceiptScannerPanel from './ReceiptScannerPanel.jsx';
 
-/**
- * Compress an uploaded receipt image into a lightweight JPEG data URL
- * so localStorage stays fast and never hits quota limits.
- */
 function compressImageToDataUrl(file, maxWidth = 900) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -45,14 +46,17 @@ export default function AddExpenseModal({
   const allMemberIds = group.members.map((m) => m.id);
   const defaultPayerId = (group.members.find((m) => m.isMe) || group.members[0])?.id || '';
 
-  // Initialize from existingExpense if editing
   const initPayers = existingExpense?.paidBy || { [defaultPayerId]: '' };
   const initMultiPayer = Object.keys(initPayers).filter((k) => Number(initPayers[k]) > 0).length > 1;
 
   const [description, setDescription] = useState(existingExpense?.description || '');
-  const [amount, setAmount] = useState(
+  // Supports quick arithmetic expressions like "2500 + 850"
+  const [amountInput, setAmountInput] = useState(
     existingExpense?.amount ? String(existingExpense.amount) : ''
   );
+  const [currencyCode, setCurrencyCode] = useState('LKR');
+  const [exchangeRate, setExchangeRate] = useState('1');
+
   const [category, setCategory] = useState(existingExpense?.category || 'food');
   const [date, setDate] = useState(
     existingExpense?.date
@@ -134,6 +138,24 @@ export default function AddExpenseModal({
   const [submitError, setSubmitError] = useState('');
   const [lastScanMeta, setLastScanMeta] = useState(null);
 
+  // Evaluate arithmetic expression & convert foreign currency -> LKR
+  const evaluatedForeignAmount = useMemo(
+    () => evaluateAmountExpression(amountInput) ?? 0,
+    [amountInput]
+  );
+  const isMathExpression = /[+\-*/()]/.test(amountInput.trim());
+  const rateNum = currencyCode === 'LKR' ? 1 : Math.max(0, Number(exchangeRate) || 0);
+  const convertedLKRAmount = useMemo(
+    () => Math.round(evaluatedForeignAmount * rateNum * 100) / 100,
+    [evaluatedForeignAmount, rateNum]
+  );
+
+  const handleCurrencyChange = (nextCode) => {
+    setCurrencyCode(nextCode);
+    const meta = getCurrencyMeta(nextCode);
+    setExchangeRate(String(meta.defaultRateToLKR));
+  };
+
   const handleReceiptScanned = (rawResult, thumbDataUrl) => {
     const normalized = normalizeScannedReceipt(rawResult, allMemberIds);
     setDescription(normalized.merchant);
@@ -159,7 +181,7 @@ export default function AddExpenseModal({
   // Live Split Calculation Preview
   const splitPreview = useMemo(() => {
     return calculateExpenseSplits({
-      totalAmount: Number(amount) || 0,
+      totalAmount: convertedLKRAmount,
       splitType,
       participantIds: splitType === 'equal' ? selectedIds : allMemberIds,
       exactAmounts,
@@ -170,7 +192,7 @@ export default function AddExpenseModal({
       taxPercent,
     });
   }, [
-    amount,
+    convertedLKRAmount,
     splitType,
     selectedIds,
     allMemberIds,
@@ -182,7 +204,7 @@ export default function AddExpenseModal({
     taxPercent,
   ]);
 
-  const effectiveTotal = splitType === 'itemized' ? splitPreview.total : Number(amount) || 0;
+  const effectiveTotal = splitType === 'itemized' ? splitPreview.total : convertedLKRAmount;
 
   const toggleParticipant = (id) => {
     setSelectedIds((prev) =>
@@ -250,7 +272,7 @@ export default function AddExpenseModal({
     setSubmitError('');
 
     if (!description.trim()) {
-      setSubmitError('Please enter a description (e.g., "Dinner at Café Chill").');
+      setSubmitError('Enter a description for this expense.');
       return;
     }
 
@@ -274,6 +296,12 @@ export default function AddExpenseModal({
       paidBy = { [singlePayerId]: effectiveTotal };
     }
 
+    const currencyNote =
+      splitType !== 'itemized' && currencyCode !== 'LKR'
+        ? `Original: ${currencyCode} ${evaluatedForeignAmount.toFixed(2)} @ ${rateNum} LKR`
+        : '';
+    const finalNotes = [currencyNote, notes.trim()].filter(Boolean).join(' • ');
+
     const payload = {
       id: existingExpense?.id || generateId('exp'),
       groupId: group.id,
@@ -284,7 +312,7 @@ export default function AddExpenseModal({
       paidBy,
       splits: splitPreview.splits,
       date: new Date(date + 'T12:00:00').toISOString(),
-      notes: notes.trim(),
+      notes: finalNotes,
       receiptImage: receiptImage || undefined,
       isSettlement: false,
       ...(splitType === 'itemized'
@@ -293,7 +321,7 @@ export default function AddExpenseModal({
               .filter((it) => Number(it.amount) > 0)
               .map((it) => ({
                 ...it,
-                name: it.name.trim() || 'Bill item',
+                name: it.name.trim() || 'Item',
                 amount: Number(it.amount),
               })),
             serviceChargePercent: Number(serviceChargePercent) || 0,
@@ -306,16 +334,16 @@ export default function AddExpenseModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
-      <div className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden max-h-[94vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden max-h-[94vh] flex flex-col border border-slate-200/80 dark:border-slate-800">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 shrink-0">
-          <h2 className="text-base font-extrabold text-slate-900">
-            {isEditing ? 'Edit Expense' : 'Add New Expense'}
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-5 py-4 shrink-0">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white">
+            {isEditing ? 'Edit Expense' : 'Add Expense'}
           </h2>
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -323,7 +351,6 @@ export default function AddExpenseModal({
 
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-5 overflow-y-auto flex-1">
-          {/* Gemini AI Bill Photo Scanner */}
           {!isEditing && (
             <ReceiptScannerPanel
               defaultOpen={startWithScan}
@@ -332,59 +359,111 @@ export default function AddExpenseModal({
             />
           )}
 
-          {/* Description & Total */}
+          {/* Description & Amount */}
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">Description</label>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                Description
+              </label>
               <input
                 type="text"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="e.g., Kottu Dinner, KDH Van Fuel, CEB Bill"
-                className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                placeholder="e.g., Dinner, Van Fuel, Electricity Bill"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
                 required
               />
             </div>
 
             {splitType !== 'itemized' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">
-                    Total Amount (LKR)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">
-                      Rs.
-                    </span>
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5">
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-600 dark:text-slate-400">
+                        Amount
+                      </label>
+                      <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                        <Calculator className="w-3 h-3" />
+                        Supports math (e.g. 2500+850)
+                      </span>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <select
+                        value={currencyCode}
+                        onChange={(e) => handleCurrencyChange(e.target.value)}
+                        className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 focus:border-teal-500 focus:outline-none"
+                        title="Expense currency"
+                      >
+                        {SUPPORTED_CURRENCIES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.code}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={amountInput}
+                        onChange={(e) => setAmountInput(e.target.value)}
+                        onBlur={() => {
+                          if (isMathExpression && evaluatedForeignAmount > 0) {
+                            setAmountInput(String(evaluatedForeignAmount));
+                          }
+                        }}
+                        placeholder="0.00"
+                        className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-lg font-extrabold text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Date
+                    </label>
                     <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={amount}
-                      onChange={(e) => setAmount(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full rounded-xl border border-slate-200 pl-11 pr-3 py-2.5 text-lg font-extrabold text-slate-900 tabular-nums focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                      required
+                      type="date"
+                      value={date}
+                      onChange={(e) => setDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2.5 text-sm font-medium text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none"
                     />
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-600 mb-1">Date</label>
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-medium text-slate-800 focus:border-teal-500 focus:outline-none"
-                  />
-                </div>
+
+                {/* Live Expression Result / Multi-Currency Conversion Strip */}
+                {(isMathExpression || currencyCode !== 'LKR') && (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    {currencyCode !== 'LKR' ? (
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          1 {currencyCode} =
+                        </span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          value={exchangeRate}
+                          onChange={(e) => setExchangeRate(e.target.value)}
+                          className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs font-bold text-slate-900 dark:text-white tabular-nums"
+                        />
+                        <span className="text-slate-500 dark:text-slate-400">LKR</span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-500 dark:text-slate-400">Calculated total</span>
+                    )}
+                    <span className="font-extrabold text-teal-700 dark:text-teal-400 tabular-nums">
+                      = {formatLKR(convertedLKRAmount)}
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="flex items-center justify-between rounded-2xl bg-teal-50 border border-teal-200 px-4 py-3">
+              <div className="flex items-center justify-between rounded-2xl bg-teal-50 dark:bg-teal-500/15 border border-teal-200 dark:border-teal-500/30 px-4 py-3">
                 <div>
-                  <p className="text-[11px] font-semibold text-teal-700">
-                    Auto-calculated Itemized Grand Total
+                  <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                    Itemized Total
                   </p>
-                  <p className="text-xl font-extrabold text-teal-900 tabular-nums">
+                  <p className="text-xl font-extrabold text-teal-950 dark:text-white tabular-nums">
                     {formatLKR(splitPreview.total)}
                   </p>
                 </div>
@@ -392,7 +471,7 @@ export default function AddExpenseModal({
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="rounded-xl border border-teal-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                  className="rounded-xl border border-teal-200 dark:border-teal-500/30 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200"
                 />
               </div>
             )}
@@ -400,37 +479,41 @@ export default function AddExpenseModal({
 
           {/* Category Selector */}
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1.5">Category</label>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+              Category
+            </label>
             <div className="flex flex-wrap gap-1.5">
               {EXPENSE_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setCategory(cat.id)}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                     category === cat.id
-                      ? 'border-teal-500 bg-teal-50 text-teal-900'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      ? 'border-teal-500 bg-teal-50 dark:bg-teal-500/15 text-teal-900 dark:text-teal-300'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
                   }`}
                 >
-                  <span>{cat.emoji}</span>
+                  <CategoryIcon category={cat.id} className="w-3.5 h-3.5" />
                   <span>{cat.label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Paid By (Single vs Multi-Payer) */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+          {/* Paid By */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-slate-700">Paid By</label>
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Paid By
+              </label>
               <button
                 type="button"
                 onClick={() => setIsMultiPayer((p) => !p)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
               >
                 <Users className="w-3.5 h-3.5" />
-                {isMultiPayer ? 'Switch to single payer' : 'Multiple people paid?'}
+                {isMultiPayer ? 'Single payer' : 'Multiple payers'}
               </button>
             </div>
 
@@ -438,11 +521,11 @@ export default function AddExpenseModal({
               <select
                 value={singlePayerId}
                 onChange={(e) => setSinglePayerId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 focus:border-teal-500 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm font-semibold text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none"
               >
                 {group.members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name} paid full amount ({formatLKR(effectiveTotal, { compactDecimals: true })})
+                    {m.name} ({formatLKR(effectiveTotal, { compactDecimals: true })})
                   </option>
                 ))}
               </select>
@@ -452,7 +535,9 @@ export default function AddExpenseModal({
                   <div key={m.id} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Avatar name={m.name} color={m.color} size="xs" />
-                      <span className="text-xs font-semibold text-slate-700 truncate">{m.name}</span>
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 truncate">
+                        {m.name}
+                      </span>
                     </div>
                     <div className="relative w-32">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
@@ -467,25 +552,27 @@ export default function AddExpenseModal({
                           setMultiPayers((prev) => ({ ...prev, [m.id]: e.target.value }))
                         }
                         placeholder="0"
-                        className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2 py-1.5 text-xs font-bold text-right tabular-nums focus:border-teal-500 focus:outline-none"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-8 pr-2 py-1.5 text-xs font-bold text-right text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
                       />
                     </div>
                   </div>
                 ))}
                 {effectiveTotal > 0 && (
-                  <p className="text-[11px] text-right font-semibold text-slate-500">
-                    {validatePayers(multiPayers, effectiveTotal) || '✓ Payers match bill total!'}
+                  <p className="text-[11px] text-right font-semibold text-slate-500 dark:text-slate-400">
+                    {validatePayers(multiPayers, effectiveTotal) || 'Matches bill total'}
                   </p>
                 )}
               </div>
             )}
           </div>
 
-          {/* SPLIT MODE SELECTOR (All 5 Split Modes + Multi-Payer = 6 Splitwise Modes) */}
+          {/* SPLIT MODE */}
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">Split Mode</label>
-              <div className="grid grid-cols-5 gap-1 rounded-2xl bg-slate-100 p-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                Split Method
+              </label>
+              <div className="grid grid-cols-5 gap-1 rounded-2xl bg-slate-100 dark:bg-slate-800 p-1">
                 {SPLIT_MODES.map((mode) => (
                   <button
                     key={mode.id}
@@ -493,20 +580,18 @@ export default function AddExpenseModal({
                     onClick={() => setSplitType(mode.id)}
                     className={`rounded-xl py-2 px-1 text-center transition cursor-pointer ${
                       splitType === mode.id
-                        ? 'bg-white text-teal-700 shadow-xs font-extrabold'
-                        : 'text-slate-600 font-semibold hover:text-slate-900'
+                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-xs font-bold'
+                        : 'text-slate-600 dark:text-slate-400 font-semibold hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <div className="text-xs">{mode.short}</div>
-                    <div className="text-[10px] truncate">{mode.label}</div>
+                    <div className="text-xs">{mode.label}</div>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* MODE 1: EQUAL */}
             {splitType === 'equal' && (
-              <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
                 {group.members.map((m) => {
                   const checked = selectedIds.includes(m.id);
                   const share = splitPreview.splits[m.id] || 0;
@@ -515,22 +600,24 @@ export default function AddExpenseModal({
                       key={m.id}
                       type="button"
                       onClick={() => toggleParticipant(m.id)}
-                      className="w-full flex items-center justify-between px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer"
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
                     >
                       <div className="flex items-center gap-2.5">
                         <span
                           className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
                             checked
                               ? 'border-teal-600 bg-teal-600 text-white'
-                              : 'border-slate-300 bg-white'
+                              : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800'
                           }`}
                         >
                           {checked && <Check className="w-3.5 h-3.5" />}
                         </span>
                         <Avatar name={m.name} color={m.color} size="xs" />
-                        <span className="text-sm font-semibold text-slate-800">{m.name}</span>
+                        <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                          {m.name}
+                        </span>
                       </div>
-                      <span className="text-xs font-bold tabular-nums text-slate-600">
+                      <span className="text-xs font-bold tabular-nums text-slate-600 dark:text-slate-300">
                         {checked ? formatLKR(share) : 'Rs. 0.00'}
                       </span>
                     </button>
@@ -539,14 +626,15 @@ export default function AddExpenseModal({
               </div>
             )}
 
-            {/* MODE 2: EXACT AMOUNTS */}
             {splitType === 'exact' && (
-              <div className="rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
                 {group.members.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Avatar name={m.name} color={m.color} size="xs" />
-                      <span className="text-sm font-semibold text-slate-800 truncate">{m.name}</span>
+                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {m.name}
+                      </span>
                     </div>
                     <div className="relative w-32">
                       <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
@@ -561,30 +649,33 @@ export default function AddExpenseModal({
                           setExactAmounts((prev) => ({ ...prev, [m.id]: e.target.value }))
                         }
                         placeholder="0.00"
-                        className="w-full rounded-xl border border-slate-200 pl-9 pr-2.5 py-1.5 text-sm font-bold text-right tabular-nums focus:border-teal-500 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-2.5 py-1.5 text-sm font-bold text-right text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
                       />
                     </div>
                   </div>
                 ))}
                 {splitPreview.error ? (
-                  <p className="text-xs font-semibold text-rose-600 text-right">{splitPreview.error}</p>
+                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 text-right">
+                    {splitPreview.error}
+                  </p>
                 ) : (
-                  <p className="text-xs font-semibold text-emerald-600 text-right">
-                    ✓ Exact amounts match {formatLKR(effectiveTotal)}
+                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 text-right">
+                    Matches {formatLKR(effectiveTotal)}
                   </p>
                 )}
               </div>
             )}
 
-            {/* MODE 3: PERCENTAGES */}
             {splitType === 'percentage' && (
-              <div className="rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
                 {group.members.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Avatar name={m.name} color={m.color} size="xs" />
                       <div>
-                        <p className="text-sm font-semibold text-slate-800 truncate">{m.name}</p>
+                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {m.name}
+                        </p>
                         <p className="text-[11px] text-slate-400 tabular-nums">
                           {formatLKR(splitPreview.splits[m.id] || 0)}
                         </p>
@@ -600,7 +691,7 @@ export default function AddExpenseModal({
                         onChange={(e) =>
                           setPercentages((prev) => ({ ...prev, [m.id]: e.target.value }))
                         }
-                        className="w-full rounded-xl border border-slate-200 pl-2.5 pr-7 py-1.5 text-sm font-bold text-right tabular-nums focus:border-teal-500 focus:outline-none"
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 pl-2.5 pr-7 py-1.5 text-sm font-bold text-right text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
                       />
                       <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
                         %
@@ -609,23 +700,28 @@ export default function AddExpenseModal({
                   </div>
                 ))}
                 {splitPreview.error ? (
-                  <p className="text-xs font-semibold text-rose-600 text-right">{splitPreview.error}</p>
+                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400 text-right">
+                    {splitPreview.error}
+                  </p>
                 ) : (
-                  <p className="text-xs font-semibold text-emerald-600 text-right">✓ Totals 100%</p>
+                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 text-right">
+                    Totals 100%
+                  </p>
                 )}
               </div>
             )}
 
-            {/* MODE 4: SHARES */}
             {splitType === 'shares' && (
-              <div className="rounded-2xl border border-slate-200 p-3.5 space-y-2.5">
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 space-y-2.5">
                 {group.members.map((m) => (
                   <div key={m.id} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Avatar name={m.name} color={m.color} size="xs" />
                       <div>
-                        <p className="text-sm font-semibold text-slate-800 truncate">{m.name}</p>
-                        <p className="text-[11px] text-slate-500 tabular-nums">
+                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">
+                          {m.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
                           {formatLKR(splitPreview.splits[m.id] || 0)}
                         </p>
                       </div>
@@ -634,13 +730,16 @@ export default function AddExpenseModal({
                       <button
                         type="button"
                         onClick={() =>
-                          setShares((p) => ({ ...p, [m.id]: Math.max(0, (Number(p[m.id]) || 0) - 1) }))
+                          setShares((p) => ({
+                            ...p,
+                            [m.id]: Math.max(0, (Number(p[m.id]) || 0) - 1),
+                          }))
                         }
-                        className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
                       >
                         −
                       </button>
-                      <span className="w-9 text-center text-sm font-extrabold tabular-nums">
+                      <span className="w-9 text-center text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
                         {shares[m.id] || 0}x
                       </span>
                       <button
@@ -648,7 +747,7 @@ export default function AddExpenseModal({
                         onClick={() =>
                           setShares((p) => ({ ...p, [m.id]: (Number(p[m.id]) || 0) + 1 }))
                         }
-                        className="h-8 w-8 rounded-lg border border-slate-200 bg-slate-50 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        className="h-8 w-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
                       >
                         +
                       </button>
@@ -658,22 +757,21 @@ export default function AddExpenseModal({
               </div>
             )}
 
-            {/* MODE 5: ITEMIZED BILL SPLIT + SERVICE CHARGE & TAX */}
             {splitType === 'itemized' && (
               <div className="space-y-3">
                 <div className="space-y-2.5">
                   {items.map((item, idx) => (
                     <div
                       key={item.id}
-                      className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
+                      className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 space-y-2.5"
                     >
                       <div className="flex items-center gap-2">
                         <input
                           type="text"
                           value={item.name}
                           onChange={(e) => handleUpdateItem(item.id, { name: e.target.value })}
-                          placeholder={`Item ${idx + 1} (e.g., Cheese Kottu)`}
-                          className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-teal-500 focus:outline-none"
+                          placeholder={`Item ${idx + 1}`}
+                          className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none"
                         />
                         <div className="relative w-28">
                           <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
@@ -686,21 +784,20 @@ export default function AddExpenseModal({
                             value={item.amount}
                             onChange={(e) => handleUpdateItem(item.id, { amount: e.target.value })}
                             placeholder="0"
-                            className="w-full rounded-xl border border-slate-200 bg-white pl-7 pr-2 py-1.5 text-xs font-bold text-right tabular-nums focus:border-teal-500 focus:outline-none"
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-7 pr-2 py-1.5 text-xs font-bold text-right text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
                           />
                         </div>
                         {items.length > 1 && (
                           <button
                             type="button"
                             onClick={() => handleRemoveItem(item.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 hover:text-rose-600 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
                         )}
                       </div>
 
-                      {/* Assign members to this item */}
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[10px] font-bold uppercase text-slate-400 mr-0.5">
                           Shared by:
@@ -709,8 +806,7 @@ export default function AddExpenseModal({
                           <button
                             type="button"
                             onClick={() => handleSetAllItemMembers(item.id)}
-                            className="rounded-full bg-slate-200/80 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-300/80 cursor-pointer"
-                            title="Toggle everyone on this item"
+                            className="rounded-full bg-slate-200/80 dark:bg-slate-700 px-2 py-1 text-[10px] font-bold text-slate-700 dark:text-slate-200 hover:opacity-80 cursor-pointer"
                           >
                             {item.assignedTo.length === allMemberIds.length ? 'Only 1' : 'All'}
                           </button>
@@ -725,7 +821,7 @@ export default function AddExpenseModal({
                               className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
                                 assigned
                                   ? 'bg-teal-600 text-white'
-                                  : 'bg-white border border-slate-200 text-slate-500 hover:border-slate-300'
+                                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
                               }`}
                             >
                               {m.name.split(' ')[0]}
@@ -740,23 +836,24 @@ export default function AddExpenseModal({
                 <button
                   type="button"
                   onClick={handleAddItem}
-                  className="w-full rounded-xl border border-dashed border-teal-300 bg-teal-50/40 py-2 text-xs font-bold text-teal-700 hover:bg-teal-50 inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="w-full rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-2 text-xs font-bold text-teal-700 dark:text-teal-400 hover:bg-teal-50/50 dark:hover:bg-teal-500/10 inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  Add Another Item
+                  Add Item
                 </button>
 
-                {/* Service Charge & Tax Controls (Sri Lanka Restaurant friendly!) */}
-                <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-[11px] font-bold text-slate-600">Service Charge %</label>
+                      <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Service Charge %
+                      </label>
                       <button
                         type="button"
                         onClick={() => setServiceChargePercent(serviceChargePercent === 10 ? 0 : 10)}
-                        className="text-[10px] font-bold text-teal-600 hover:underline cursor-pointer"
+                        className="text-[10px] font-bold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
                       >
-                        {serviceChargePercent === 10 ? 'Set 0%' : 'Set 10%'}
+                        {serviceChargePercent === 10 ? '0%' : '10%'}
                       </button>
                     </div>
                     <input
@@ -766,11 +863,11 @@ export default function AddExpenseModal({
                       max="30"
                       value={serviceChargePercent}
                       onChange={(e) => setServiceChargePercent(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold tabular-nums focus:border-teal-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
                       Tax / VAT %
                     </label>
                     <input
@@ -780,14 +877,13 @@ export default function AddExpenseModal({
                       max="30"
                       value={taxPercent}
                       onChange={(e) => setTaxPercent(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold tabular-nums focus:border-teal-500 focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-1.5 text-xs font-bold text-slate-900 dark:text-white tabular-nums focus:border-teal-500 focus:outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Live Itemized Per-Person Breakdown */}
                 {!splitPreview.error && Object.keys(splitPreview.splits).length > 0 && (
-                  <div className="rounded-2xl bg-slate-900 text-white p-3.5 space-y-1.5 text-xs">
+                  <div className="rounded-2xl bg-slate-900 dark:bg-slate-950 text-white p-3.5 space-y-1.5 text-xs border border-slate-800">
                     <div className="flex justify-between text-slate-300">
                       <span>Subtotal</span>
                       <span className="tabular-nums">{formatLKR(splitPreview.subtotal)}</span>
@@ -824,47 +920,47 @@ export default function AddExpenseModal({
             )}
           </div>
 
-          {/* Notes & Receipt Photo Attachment (Feature #9) */}
+          {/* Notes & Photo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
                 Notes (optional)
               </label>
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Add any details or bill reference..."
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-teal-500 focus:outline-none resize-none"
+                placeholder="Add details..."
+                className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-xs text-slate-800 dark:text-white focus:border-teal-500 focus:outline-none resize-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">
-                Bill Photo Attachment (optional)
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                Receipt Photo (optional)
               </label>
               {receiptImage ? (
-                <div className="relative rounded-xl border border-slate-200 p-1.5 bg-slate-50 flex items-center gap-2">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 p-1.5 bg-slate-50 dark:bg-slate-800 flex items-center gap-2">
                   <img
                     src={receiptImage}
                     alt="Receipt preview"
                     className="h-12 w-12 rounded-lg object-cover"
                   />
-                  <span className="text-xs font-semibold text-slate-700 flex-1">
-                    Photo attached
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">
+                    Attached
                   </span>
                   <button
                     type="button"
                     onClick={() => setReceiptImage('')}
-                    className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                    className="rounded-lg p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               ) : (
-                <label className="flex h-[58px] items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-600 hover:border-teal-400 hover:bg-teal-50/40 hover:text-teal-700 cursor-pointer transition">
+                <label className="flex h-[58px] items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-teal-400 hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer transition">
                   <Camera className="w-4 h-4" />
-                  Attach Receipt Photo
+                  Attach Photo
                   <input
                     type="file"
                     accept="image/*"
@@ -878,23 +974,22 @@ export default function AddExpenseModal({
           </div>
 
           {submitError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300">
               {submitError}
             </div>
           )}
 
-          {/* Footer Buttons */}
-          <div className="flex gap-2.5 pt-2 border-t border-slate-100">
+          <div className="flex gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-xl border border-slate-200 py-3 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-3 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="flex-1 rounded-xl bg-teal-600 py-3 text-sm font-bold text-white shadow-sm hover:bg-teal-700 cursor-pointer"
+              className="flex-1 rounded-xl bg-teal-600 py-3 text-sm font-bold text-white hover:bg-teal-700 cursor-pointer"
             >
               {isEditing ? 'Update Expense' : 'Save Expense'}
             </button>

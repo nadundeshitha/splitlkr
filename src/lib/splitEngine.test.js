@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { calculateExpenseSplits, calculateItemizedSplit, validatePayers } from './splitEngine.js';
 import { calculateMemberBalances, simplifyDebts, calculateDirectDebts } from './debtSimplifier.js';
+import { evaluateAmountExpression } from './currency.js';
 
 describe('SplitLKR Split Engine', () => {
   it('splits equally with exact cent distribution (Rs. 100 / 3)', () => {
@@ -115,5 +116,15 @@ describe('SplitLKR Debt Simplifier', () => {
 
     const simplified = simplifyDebts(members, expenses);
     expect(simplified).toEqual([]);
+  });
+});
+
+describe('Quick Amount Calculator', () => {
+  it('safely evaluates arithmetic expressions for expense amounts', () => {
+    expect(evaluateAmountExpression('2500 + 850')).toBe(3350);
+    expect(evaluateAmountExpression('1200 * 3 - 200')).toBe(3400);
+    expect(evaluateAmountExpression('(1500 + 500) / 2')).toBe(1000);
+    expect(evaluateAmountExpression('12,450.50')).toBe(12450.5);
+    expect(evaluateAmountExpression('alert(1)')).toBeNull();
   });
 });

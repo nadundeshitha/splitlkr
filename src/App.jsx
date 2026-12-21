@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ReceiptText, Cloud, CloudOff } from 'lucide-react';
+import { ReceiptText, Cloud, Sun, Moon, Settings } from 'lucide-react';
 import {
   loadAppData,
   saveAppData,
-  resetToSampleData,
   validateBackupJSON,
   generateId,
 } from './data/storage.js';
@@ -13,6 +12,7 @@ import {
   upsertCloudGroup,
   toggleCloudSimplify,
   deleteCloudGroup,
+  leaveCloudGroup,
   upsertCloudExpense,
   deleteCloudExpense,
   addCloudActivity,
@@ -22,8 +22,9 @@ import {
 } from './data/cloudStorage.js';
 import { formatLKR } from './lib/currency.js';
 import { triggerFileDownload } from './lib/exporters.js';
-import { getPaymentMethodMeta } from './data/constants.js';
+import { getPaymentMethodMeta } from './data/constants.jsx';
 import { usePwa } from './hooks/usePwa.js';
+import { useTheme } from './hooks/useTheme.js';
 import { PwaHeaderButton, PwaStatusBanner } from './components/PwaControls.jsx';
 import GroupListView from './components/GroupListView.jsx';
 import GroupDetailView from './components/GroupDetailView.jsx';
@@ -34,12 +35,11 @@ import ShareExportModal from './components/ShareExportModal.jsx';
 import AuthModal from './components/AuthModal.jsx';
 import JoinGroupModal from './components/JoinGroupModal.jsx';
 import InviteFriendsModal from './components/InviteFriendsModal.jsx';
+import RecurringBillsModal from './components/RecurringBillsModal.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
 
 export default function App() {
-  // Local-first state (always preserved offline)
   const [localData, setLocalData] = useState(() => loadAppData());
-
-  // Cloud Sync state (active when user signs into Supabase)
   const [cloudUser, setCloudUser] = useState(null);
   const [cloudData, setCloudData] = useState({ groups: [], expenses: [], activities: [] });
   const [cloudLoading, setCloudLoading] = useState(false);
@@ -47,6 +47,7 @@ export default function App() {
   const [selectedGroupId, setSelectedGroupId] = useState(null);
   const [toast, setToast] = useState(null);
   const pwa = usePwa();
+  const { dark, toggleDark } = useTheme();
 
   // Modals state
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -60,32 +61,30 @@ export default function App() {
   const [showJoinModal, setShowJoinModal] = useState(false);
   const [pendingJoinCode, setPendingJoinCode] = useState('');
   const [showInviteModal, setShowInviteModal] = useState(false);
+  const [showRecurringModal, setShowRecurringModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
 
   const isCloudMode = Boolean(cloudUser);
   const data = isCloudMode ? cloudData : localData;
 
   const showToast = useCallback((message, tone = 'success') => {
     setToast({ message, tone });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 2800);
   }, []);
 
-  // Persist local mode changes automatically to localStorage
   useEffect(() => {
     saveAppData(localData);
   }, [localData]);
 
-  // Detect `/?join=CODE` invite links on initial page load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const joinCode = params.get('join');
     if (joinCode) {
       setPendingJoinCode(joinCode.trim().toUpperCase());
-      // Clean URL without reloading
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
-  // Refresh cloud data helper
   const refreshCloud = useCallback(
     async (userId) => {
       if (!supabase || !userId) return;
@@ -95,7 +94,7 @@ export default function App() {
         setCloudData(next);
       } catch (err) {
         console.error('Cloud sync failed:', err);
-        showToast(err.message || 'Could not sync from cloud', 'error');
+        showToast(err.message || 'Could not sync', 'error');
       } finally {
         setCloudLoading(false);
       }
@@ -103,7 +102,6 @@ export default function App() {
     [showToast]
   );
 
-  // Listen for Supabase Auth session changes
   useEffect(() => {
     if (!supabase) return;
 
@@ -128,7 +126,6 @@ export default function App() {
     };
   }, [refreshCloud]);
 
-  // Subscribe to Realtime Postgres updates whenever signed in
   useEffect(() => {
     if (!cloudUser) return;
     const unsubscribe = subscribeToCloudChanges(() => {
@@ -137,7 +134,6 @@ export default function App() {
     return unsubscribe;
   }, [cloudUser, refreshCloud]);
 
-  // Auto-open Join modal (or Auth modal first) when visiting an invite link `/?join=CODE`
   useEffect(() => {
     if (!pendingJoinCode) return;
     if (cloudUser) {
@@ -169,12 +165,15 @@ export default function App() {
     ...activities,
   ];
 
+  const displayName =
+    cloudUser?.user_metadata?.display_name || cloudUser?.email?.split('@')[0] || '';
+
   // --- Group Handlers ---
   const handleSaveGroup = async (groupObj) => {
     const exists = data.groups.some((g) => g.id === groupObj.id);
     const activityText = exists
       ? `Updated group "${groupObj.name}" (${groupObj.members.length} members)`
-      : `Created group "${groupObj.name}" with ${groupObj.members.length} members`;
+      : `Created group "${groupObj.name}"`;
 
     if (isCloudMode) {
       try {
@@ -184,9 +183,9 @@ export default function App() {
         setShowCreateGroup(false);
         setEditingGroup(null);
         setSelectedGroupId(saved.id);
-        showToast(exists ? 'Cloud group updated' : `Created cloud group "${saved.name}"`);
+        showToast(exists ? 'Group updated' : `Created "${saved.name}"`);
       } catch (err) {
-        showToast(err.message || 'Failed to save cloud group', 'error');
+        showToast(err.message || 'Failed to save group', 'error');
       }
       return;
     }
@@ -206,9 +205,7 @@ export default function App() {
 
   const handleDeleteGroup = async (groupId) => {
     const target = data.groups.find((g) => g.id === groupId);
-    if (!window.confirm(`Delete "${target?.name}" and all its expenses? This cannot be undone.`)) {
-      return;
-    }
+    if (!window.confirm(`Delete "${target?.name}" and all its expenses?`)) return;
 
     if (isCloudMode) {
       try {
@@ -216,7 +213,7 @@ export default function App() {
         await refreshCloud(cloudUser.id);
         setEditingGroup(null);
         setSelectedGroupId(null);
-        showToast('Cloud group deleted');
+        showToast('Group deleted');
       } catch (err) {
         showToast(err.message || 'Failed to delete group', 'error');
       }
@@ -232,6 +229,26 @@ export default function App() {
     setEditingGroup(null);
     setSelectedGroupId(null);
     showToast('Group deleted');
+  };
+
+  const handleLeaveGroup = async (groupId) => {
+    const target = data.groups.find((g) => g.id === groupId);
+    if (
+      !window.confirm(
+        `Leave "${target?.name}"? The group and its past balances will remain for other members.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await leaveCloudGroup(groupId, cloudUser.id, displayName);
+      await refreshCloud(cloudUser.id);
+      setEditingGroup(null);
+      setSelectedGroupId(null);
+      showToast(`Left "${target?.name}"`);
+    } catch (err) {
+      showToast(err.message || 'Could not leave group', 'error');
+    }
   };
 
   const handleToggleSimplify = async (groupId) => {
@@ -266,7 +283,7 @@ export default function App() {
     const actType = isEditing ? 'expense_edited' : 'expense_added';
     const actText = isEditing
       ? `Edited "${expenseObj.description}" — ${formatLKR(expenseObj.amount)}`
-      : `Added "${expenseObj.description}" — ${formatLKR(expenseObj.amount)} (${expenseObj.splitType})`;
+      : `Added "${expenseObj.description}" — ${formatLKR(expenseObj.amount)}`;
 
     if (isCloudMode) {
       try {
@@ -275,7 +292,7 @@ export default function App() {
         await refreshCloud(cloudUser.id);
         setShowAddExpense(false);
         setEditingExpense(null);
-        showToast(isEditing ? 'Expense synced!' : 'Expense synced live!');
+        showToast(isEditing ? 'Expense updated' : 'Expense saved');
       } catch (err) {
         showToast(err.message || 'Failed to save expense', 'error');
       }
@@ -291,7 +308,7 @@ export default function App() {
     }));
     setShowAddExpense(false);
     setEditingExpense(null);
-    showToast(isEditing ? 'Expense updated' : 'Expense added!');
+    showToast(isEditing ? 'Expense updated' : 'Expense saved');
   };
 
   const handleDeleteExpense = async (expenseId) => {
@@ -321,7 +338,7 @@ export default function App() {
     showToast('Expense deleted');
   };
 
-  // --- Settle Up Handler ---
+  // --- Settlement Handler ---
   const handleSaveSettlement = async ({ fromId, toId, amount, paymentMethod, notes, date }) => {
     if (!activeGroup) return;
     const fromName = activeGroup.members.find((m) => m.id === fromId)?.name || 'Member';
@@ -351,9 +368,9 @@ export default function App() {
         await addCloudActivity(activeGroup.id, 'settlement_added', actText);
         await refreshCloud(cloudUser.id);
         setSettleModalTransfer(undefined);
-        showToast('Settlement synced!');
+        showToast('Payment recorded');
       } catch (err) {
-        showToast(err.message || 'Failed to record settlement', 'error');
+        showToast(err.message || 'Failed to record payment', 'error');
       }
       return;
     }
@@ -364,20 +381,15 @@ export default function App() {
       activities: pushActivity(prev.activities, activeGroup.id, 'settlement_added', actText),
     }));
     setSettleModalTransfer(undefined);
-    showToast('Settlement recorded!');
+    showToast('Payment recorded');
   };
 
-  // --- Cloud Join & Local->Cloud Upload ---
-  const handleJoinGroup = async (inviteCode, displayName) => {
-    const res = await joinCloudGroupByCode(inviteCode, displayName);
+  const handleJoinGroup = async (inviteCode, name) => {
+    const res = await joinCloudGroupByCode(inviteCode, name);
     await refreshCloud(cloudUser.id);
     setPendingJoinCode('');
     setSelectedGroupId(res.group_id);
-    showToast(
-      res.already_member
-        ? `Opened "${res.group_name}"`
-        : `Joined "${res.group_name}"!`
-    );
+    showToast(res.already_member ? `Opened "${res.group_name}"` : `Joined "${res.group_name}"`);
   };
 
   const handleUploadLocalToCloud = async () => {
@@ -389,7 +401,7 @@ export default function App() {
         await uploadLocalGroupToCloud(grp, grpExps, cloudUser.id);
       }
       await refreshCloud(cloudUser.id);
-      showToast(`Uploaded ${localData.groups.length} group(s) to Cloud Sync!`);
+      showToast(`Uploaded ${localData.groups.length} group(s)`);
     } catch (err) {
       showToast(err.message || 'Upload failed', 'error');
     } finally {
@@ -397,7 +409,6 @@ export default function App() {
     }
   };
 
-  // --- Backup / Import Handlers ---
   const handleExportAllBackup = () => {
     const dateStamp = new Date().toISOString().slice(0, 10);
     triggerFileDownload(
@@ -405,7 +416,7 @@ export default function App() {
       JSON.stringify(data, null, 2),
       'application/json'
     );
-    showToast('Backup JSON downloaded');
+    showToast('Backup downloaded');
   };
 
   const handleImportBackup = (jsonText) => {
@@ -416,90 +427,73 @@ export default function App() {
     }
     if (
       !window.confirm(
-        `Import ${imported.groups.length} group(s) and ${imported.expenses.length} expense(s)? This will replace your local offline data.`
+        `Import ${imported.groups.length} group(s) and ${imported.expenses.length} expense(s)? This replaces local data.`
       )
     ) {
       return;
     }
     setLocalData(imported);
     if (!isCloudMode) setSelectedGroupId(null);
-    showToast('Backup restored to local storage!');
+    showToast('Backup restored');
   };
-
-  const handleResetSampleData = () => {
-    if (
-      localData.groups.length > 0 &&
-      !window.confirm('Replace your current local groups with the sample Sri Lanka trip & boarding data?')
-    ) {
-      return;
-    }
-    const seed = resetToSampleData();
-    setLocalData(seed);
-    if (!isCloudMode) setSelectedGroupId(null);
-    showToast('Sample trip loaded');
-  };
-
-  const displayName =
-    cloudUser?.user_metadata?.display_name || cloudUser?.email?.split('@')[0] || '';
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Sticky Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md safe-top">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+      {/* Clean, Minimalist Top Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800/80 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md safe-top">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-3">
           <button
             onClick={() => setSelectedGroupId(null)}
             className="flex items-center gap-2.5 cursor-pointer min-w-0"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white shadow-sm">
-              <ReceiptText className="w-5 h-5" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white">
+              <ReceiptText className="w-4 h-4" />
             </div>
-            <div className="text-left min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="text-base font-extrabold tracking-tight text-slate-900">
-                  Split<span className="text-teal-600">LKR</span>
-                </span>
-                <span className="rounded-md bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 border border-teal-200/70">
-                  PWA
-                </span>
-              </div>
-              <p className="text-[10px] font-medium text-slate-400 leading-none truncate">
-                Trips & Roommates • Sri Lankan Rupees
-              </p>
-            </div>
+            <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+              Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
+            </span>
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Cloud Sync Button */}
+            <PwaHeaderButton pwa={pwa} />
+
+            {/* Account / Sync */}
             <button
               onClick={() => setShowAuthModal(true)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition cursor-pointer ${
                 isCloudMode
-                  ? 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 border-teal-200 dark:border-teal-500/30'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
-              title={isCloudMode ? `Signed in as ${cloudUser.email}` : 'Sign in for Cloud Sync'}
             >
-              {isCloudMode ? (
-                <>
-                  <Cloud className="w-3.5 h-3.5 text-sky-600" />
-                  <span className="hidden sm:inline max-w-[80px] truncate">{displayName}</span>
-                  <span className="sm:hidden">Synced</span>
-                </>
-              ) : (
-                <>
-                  <CloudOff className="w-3 h-3 text-slate-400" />
-                  <span>Cloud</span>
-                </>
-              )}
+              <Cloud className="w-3.5 h-3.5" />
+              <span className="max-w-[84px] truncate">
+                {isCloudMode ? displayName : 'Sign In'}
+              </span>
             </button>
 
-            <PwaHeaderButton pwa={pwa} />
+            {/* Quick Dark Mode Toggle */}
+            <button
+              onClick={toggleDark}
+              className="rounded-xl p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white transition cursor-pointer"
+              title={dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            >
+              {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {/* Settings */}
+            <button
+              onClick={() => setShowSettingsModal(true)}
+              className="rounded-xl p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-white transition cursor-pointer"
+              title="Settings & Backup"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content Container (Mobile-First Centered Column) */}
+      {/* Main Content */}
       <main className="mx-auto max-w-2xl px-4 pt-5">
         {!activeGroup ? (
           <GroupListView
@@ -516,9 +510,6 @@ export default function App() {
             }}
             onOpenAuth={() => setShowAuthModal(true)}
             onUploadLocalToCloud={handleUploadLocalToCloud}
-            onExportAllBackup={handleExportAllBackup}
-            onImportBackup={handleImportBackup}
-            onResetSampleData={handleResetSampleData}
           />
         ) : (
           <GroupDetailView
@@ -547,6 +538,7 @@ export default function App() {
             onOpenSettleUp={(transfer) => setSettleModalTransfer(transfer)}
             onOpenShareExport={() => setShowShareExport(true)}
             onOpenInviteFriends={() => setShowInviteModal(true)}
+            onOpenRecurringBills={() => setShowRecurringModal(true)}
             onOpenEditGroup={() => setEditingGroup(activeGroup)}
           />
         )}
@@ -564,6 +556,7 @@ export default function App() {
           }}
           onSave={handleSaveGroup}
           onDeleteGroup={editingGroup ? handleDeleteGroup : undefined}
+          onLeaveGroup={editingGroup && isCloudMode ? handleLeaveGroup : undefined}
         />
       )}
 
@@ -605,7 +598,7 @@ export default function App() {
           onRefreshCloud={() => cloudUser && refreshCloud(cloudUser.id)}
           onSignedOut={() => {
             setSelectedGroupId(null);
-            showToast('Signed out — back to Local Mode');
+            showToast('Signed out');
           }}
         />
       )}
@@ -629,12 +622,34 @@ export default function App() {
         />
       )}
 
+      {showRecurringModal && activeGroup && (
+        <RecurringBillsModal
+          group={activeGroup}
+          onClose={() => setShowRecurringModal(false)}
+          onAddExpenseFromRecurring={(exp) => handleSaveExpense(exp, false)}
+        />
+      )}
+
+      {showSettingsModal && (
+        <SettingsModal
+          dark={dark}
+          onToggleDark={toggleDark}
+          isCloudMode={isCloudMode}
+          userEmail={cloudUser?.email}
+          pwa={pwa}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onExportBackup={handleExportAllBackup}
+          onImportBackup={handleImportBackup}
+          onClose={() => setShowSettingsModal(false)}
+        />
+      )}
+
       {/* Toast Notification */}
       {toast && (
         <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2">
           <div
             className={`rounded-2xl px-4 py-2.5 text-xs font-bold text-white shadow-lg ${
-              toast.tone === 'error' ? 'bg-rose-600' : 'bg-slate-900'
+              toast.tone === 'error' ? 'bg-rose-600' : 'bg-slate-900 dark:bg-slate-800 border border-slate-700'
             }`}
           >
             {toast.message}
@@ -642,7 +657,6 @@ export default function App() {
         </div>
       )}
 
-      {/* PWA Update / Offline-Ready Banner */}
       <PwaStatusBanner pwa={pwa} />
     </div>
   );

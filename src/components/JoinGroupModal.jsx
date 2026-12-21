@@ -10,34 +10,34 @@ export default function JoinGroupModal({ initialCode = '', defaultName = '', onC
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (code.trim().length < 4) {
-      setError('Enter the 6-character invite code shared by your friend.');
+      setError('Enter the invite code shared by your friend.');
       return;
     }
     setError('');
     setLoading(true);
     try {
-      await onJoin(code.trim().toUpperCase(), displayName.trim() || 'Friend');
+      await onJoin(code.trim().toUpperCase(), displayName.trim() || 'Member');
       onClose();
     } catch (err) {
-      setError(err.message || 'Could not join group. Check the invite code and try again.');
+      setError(err.message || 'Could not join group. Check the code and try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-xs p-0 sm:p-4">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-slate-900 shadow-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800">
+        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 px-5 py-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-400">
               <UserPlus className="w-4 h-4" />
             </div>
-            <h2 className="text-base font-extrabold text-slate-900">Join a Shared Group</h2>
+            <h2 className="text-base font-bold text-slate-900 dark:text-white">Join a Group</h2>
           </div>
           <button
             onClick={onClose}
-            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -45,8 +45,8 @@ export default function JoinGroupModal({ initialCode = '', defaultName = '', onC
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              Group Invite Code
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              Invite Code
             </label>
             <input
               type="text"
@@ -54,31 +54,30 @@ export default function JoinGroupModal({ initialCode = '', defaultName = '', onC
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="e.g., ELLA92"
               maxLength={10}
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-center text-xl font-extrabold tracking-[0.25em] uppercase text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-center text-xl font-extrabold tracking-[0.25em] uppercase text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
               required
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-600 mb-1">
-              Your Name in this Group
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              Your Name
             </label>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="e.g., Kasun"
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm font-semibold text-slate-900 dark:text-white focus:border-teal-500 focus:outline-none"
               required
             />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Tip: If your friend already added your name to the group, use that same name to link
-              your past expenses automatically!
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+              If your name was already added to the group, using the same name links your existing expenses.
             </p>
           </div>
 
           {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700">
+            <div className="rounded-xl bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
               {error}
             </div>
           )}
@@ -87,14 +86,14 @@ export default function JoinGroupModal({ initialCode = '', defaultName = '', onC
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 rounded-xl border border-slate-200 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 rounded-xl bg-indigo-600 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+              className="flex-1 rounded-xl bg-teal-600 py-2.5 text-sm font-bold text-white hover:bg-teal-700 disabled:opacity-60 cursor-pointer"
             >
               {loading ? 'Joining...' : 'Join Group'}
             </button>
