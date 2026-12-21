@@ -52,6 +52,7 @@ export default function App() {
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
   const [showAddExpense, setShowAddExpense] = useState(false);
+  const [openExpenseWithScan, setOpenExpenseWithScan] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [settleModalTransfer, setSettleModalTransfer] = useState(undefined);
   const [showShareExport, setShowShareExport] = useState(false);
@@ -529,10 +530,17 @@ export default function App() {
             onToggleSimplify={handleToggleSimplify}
             onOpenAddExpense={() => {
               setEditingExpense(null);
+              setOpenExpenseWithScan(false);
+              setShowAddExpense(true);
+            }}
+            onOpenScanBill={() => {
+              setEditingExpense(null);
+              setOpenExpenseWithScan(true);
               setShowAddExpense(true);
             }}
             onEditExpense={(exp) => {
               setEditingExpense(exp);
+              setOpenExpenseWithScan(false);
               setShowAddExpense(true);
             }}
             onDeleteExpense={handleDeleteExpense}
@@ -563,8 +571,10 @@ export default function App() {
         <AddExpenseModal
           group={activeGroup}
           existingExpense={editingExpense}
+          startWithScan={openExpenseWithScan}
           onClose={() => {
             setShowAddExpense(false);
+            setOpenExpenseWithScan(false);
             setEditingExpense(null);
           }}
           onSave={handleSaveExpense}

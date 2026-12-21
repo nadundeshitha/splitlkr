@@ -15,6 +15,7 @@ import {
   History,
   X,
   UserPlus,
+  Camera,
 } from 'lucide-react';
 import { formatLKR } from '../lib/currency.js';
 import {
@@ -36,6 +37,7 @@ export default function GroupDetailView({
   onBack,
   onToggleSimplify,
   onOpenAddExpense,
+  onOpenScanBill,
   onEditExpense,
   onDeleteExpense,
   onOpenSettleUp,
@@ -196,20 +198,27 @@ export default function GroupDetailView({
         </div>
 
         {/* Primary Action Buttons */}
-        <div className="mt-4 grid grid-cols-2 gap-2.5">
+        <div className="mt-4 grid grid-cols-3 gap-2">
           <button
             onClick={onOpenAddExpense}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-teal-700 active:scale-[0.98] transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-teal-700 active:scale-[0.98] transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            Add Expense
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Add Bill</span>
+          </button>
+          <button
+            onClick={onOpenScanBill}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-teal-600 px-3 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm hover:opacity-95 active:scale-[0.98] transition cursor-pointer"
+          >
+            <Camera className="w-4 h-4 shrink-0" />
+            <span>Scan AI</span>
           </button>
           <button
             onClick={() => onOpenSettleUp(null)}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition cursor-pointer"
           >
-            <Handshake className="w-4 h-4" />
-            Settle Up
+            <Handshake className="w-4 h-4 shrink-0" />
+            <span>Settle Up</span>
           </button>
         </div>
       </div>

@@ -4,7 +4,9 @@ import { EXPENSE_CATEGORIES, SPLIT_MODES } from '../data/constants.js';
 import { calculateExpenseSplits, validatePayers } from '../lib/splitEngine.js';
 import { formatLKR } from '../lib/currency.js';
 import { generateId } from '../data/storage.js';
+import { normalizeScannedReceipt } from '../lib/receiptScanner.js';
 import Avatar from './Avatar.jsx';
+import ReceiptScannerPanel from './ReceiptScannerPanel.jsx';
 
 /**
  * Compress an uploaded receipt image into a lightweight JPEG data URL
@@ -32,7 +34,13 @@ function compressImageToDataUrl(file, maxWidth = 900) {
   });
 }
 
-export default function AddExpenseModal({ group, existingExpense, onClose, onSave }) {
+export default function AddExpenseModal({
+  group,
+  existingExpense,
+  startWithScan = false,
+  onClose,
+  onSave,
+}) {
   const isEditing = Boolean(existingExpense);
   const allMemberIds = group.members.map((m) => m.id);
   const defaultPayerId = (group.members.find((m) => m.isMe) || group.members[0])?.id || '';
@@ -124,6 +132,29 @@ export default function AddExpenseModal({ group, existingExpense, onClose, onSav
   const [taxPercent, setTaxPercent] = useState(existingExpense?.taxPercent ?? 0);
 
   const [submitError, setSubmitError] = useState('');
+  const [lastScanMeta, setLastScanMeta] = useState(null);
+
+  const handleReceiptScanned = (rawResult, thumbDataUrl) => {
+    const normalized = normalizeScannedReceipt(rawResult, allMemberIds);
+    setDescription(normalized.merchant);
+    setCategory(normalized.category);
+    if (normalized.date) setDate(normalized.date);
+    if (normalized.items.length > 0) {
+      setSplitType('itemized');
+      setItems(normalized.items);
+      setServiceChargePercent(normalized.serviceChargePercent);
+      setTaxPercent(normalized.taxPercent);
+    }
+    if (normalized.notes) setNotes(normalized.notes);
+    if (thumbDataUrl) setReceiptImage(thumbDataUrl);
+    setLastScanMeta({
+      printedTotal: normalized.printedTotal,
+      totalDiff: normalized.totalDiff,
+      isExactMatch: normalized.isExactMatch,
+      itemCount: normalized.items.length,
+    });
+    setSubmitError('');
+  };
 
   // Live Split Calculation Preview
   const splitPreview = useMemo(() => {
@@ -180,6 +211,19 @@ export default function AddExpenseModal({ group, existingExpense, onClose, onSav
           assignedTo: exists
             ? it.assignedTo.filter((x) => x !== memberId)
             : [...it.assignedTo, memberId],
+        };
+      })
+    );
+  };
+
+  const handleSetAllItemMembers = (itemId) => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const allSelected = it.assignedTo.length === allMemberIds.length;
+        return {
+          ...it,
+          assignedTo: allSelected ? [defaultPayerId] : [...allMemberIds],
         };
       })
     );
@@ -279,6 +323,15 @@ export default function AddExpenseModal({ group, existingExpense, onClose, onSav
 
         {/* Scrollable Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-5 overflow-y-auto flex-1">
+          {/* Gemini AI Bill Photo Scanner */}
+          {!isEditing && (
+            <ReceiptScannerPanel
+              defaultOpen={startWithScan}
+              onScanComplete={handleReceiptScanned}
+              lastScanMeta={lastScanMeta}
+            />
+          )}
+
           {/* Description & Total */}
           <div className="space-y-3">
             <div>
@@ -649,9 +702,19 @@ export default function AddExpenseModal({ group, existingExpense, onClose, onSav
 
                       {/* Assign members to this item */}
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 mr-0.5">
                           Shared by:
                         </span>
+                        {group.members.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleSetAllItemMembers(item.id)}
+                            className="rounded-full bg-slate-200/80 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-300/80 cursor-pointer"
+                            title="Toggle everyone on this item"
+                          >
+                            {item.assignedTo.length === allMemberIds.length ? 'Only 1' : 'All'}
+                          </button>
+                        )}
                         {group.members.map((m) => {
                           const assigned = item.assignedTo.includes(m.id);
                           return (
