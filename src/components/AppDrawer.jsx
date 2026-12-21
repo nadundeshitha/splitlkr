@@ -243,7 +243,7 @@ export default function AppDrawer({
             <span>
               Split<span className="text-teal-600 dark:text-teal-400">LKR</span>
             </span>
-            <span className="text-[11px] font-medium text-slate-400">v1.2.0</span>
+            <span className="text-[11px] font-medium text-slate-400">v1.2.1</span>
           </div>
           <p className="text-[10px] text-slate-400">
             © {new Date().getFullYear()} Nadun Deshitha. All rights reserved.

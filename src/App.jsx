@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 import { Cloud, Menu, LogOut } from 'lucide-react';
 import {
   loadAppData,
@@ -34,7 +35,10 @@ import AddExpenseModal from './components/AddExpenseModal.jsx';
 import SettleUpModal from './components/SettleUpModal.jsx';
 import CreateGroupModal from './components/CreateGroupModal.jsx';
 import ShareExportModal from './components/ShareExportModal.jsx';
-import AuthModal, { PENDING_JOIN_STORAGE_KEY } from './components/AuthModal.jsx';
+import AuthModal, {
+  NATIVE_AUTH_REDIRECT_URL,
+  PENDING_JOIN_STORAGE_KEY,
+} from './components/AuthModal.jsx';
 import JoinGroupModal from './components/JoinGroupModal.jsx';
 import InviteFriendsModal from './components/InviteFriendsModal.jsx';
 import RecurringBillsModal from './components/RecurringBillsModal.jsx';
@@ -290,6 +294,79 @@ export default function App() {
       listener?.subscription?.unsubscribe();
     };
   }, [refreshCloud]);
+
+  // Native Android deep-link handler for Google OAuth (`online.nadundeshitha.splitlkr://auth-callback`)
+  useEffect(() => {
+    if (!supabase || !Capacitor.isNativePlatform()) return;
+
+    let handledUrl = '';
+    const handleAuthCallbackUrl = async (rawUrl) => {
+      if (!rawUrl || rawUrl === handledUrl) return;
+      if (!rawUrl.toLowerCase().startsWith(NATIVE_AUTH_REDIRECT_URL.toLowerCase())) return;
+      handledUrl = rawUrl;
+
+      // Close the Chrome Custom Tab if it is still open
+      Browser.close().catch(() => {});
+
+      try {
+        const parsed = new URL(rawUrl);
+        const queryParams = parsed.searchParams;
+        const hashParams = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+
+        const oauthError =
+          queryParams.get('error_description') ||
+          hashParams.get('error_description') ||
+          queryParams.get('error') ||
+          hashParams.get('error');
+        if (oauthError) {
+          showToast(oauthError.replace(/\+/g, ' '), 'error');
+          return;
+        }
+
+        const code = queryParams.get('code');
+        if (code) {
+          const { error: exchangeErr } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeErr) throw exchangeErr;
+          setShowAuthModal(false);
+          showToast('Signed in with Google');
+          return;
+        }
+
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
+        if (accessToken && refreshToken) {
+          const { error: sessionErr } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (sessionErr) throw sessionErr;
+          setShowAuthModal(false);
+          showToast('Signed in with Google');
+        }
+      } catch (err) {
+        console.error('Native OAuth callback failed:', err);
+        showToast(err.message || 'Could not complete Google sign-in', 'error');
+      }
+    };
+
+    let urlOpenHandle = null;
+    CapacitorApp.addListener('appUrlOpen', (event) => {
+      handleAuthCallbackUrl(event?.url);
+    }).then((handle) => {
+      urlOpenHandle = handle;
+    });
+
+    // Handle cold-start launch if Android reclaimed the WebView while Chrome Custom Tab was open
+    CapacitorApp.getLaunchUrl()
+      .then((launch) => {
+        if (launch?.url) handleAuthCallbackUrl(launch.url);
+      })
+      .catch(() => {});
+
+    return () => {
+      urlOpenHandle?.remove();
+    };
+  }, [showToast]);
 
   useEffect(() => {
     if (!cloudUser) return;

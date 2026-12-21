@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Browser } from '@capacitor/browser';
 import { X, Cloud, LogOut, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../data/supabaseClient.js';
 
 export const PENDING_JOIN_STORAGE_KEY = 'splitlkr_pending_join_v1';
+export const NATIVE_AUTH_REDIRECT_URL = 'online.nadundeshitha.splitlkr://auth-callback';
 
 function GoogleIcon() {
   return (
@@ -43,6 +46,25 @@ export default function AuthModal({
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
 
+  useEffect(() => {
+    if (user) {
+      setGoogleLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let finishedHandle = null;
+    Browser.addListener('browserFinished', () => {
+      setGoogleLoading(false);
+    }).then((handle) => {
+      finishedHandle = handle;
+    });
+    return () => {
+      finishedHandle?.remove();
+    };
+  }, []);
+
   const handleGoogleSignIn = async () => {
     if (!supabase) return;
     setError('');
@@ -52,6 +74,21 @@ export default function AuthModal({
       if (pendingJoinCode) {
         sessionStorage.setItem(PENDING_JOIN_STORAGE_KEY, pendingJoinCode);
       }
+
+      if (Capacitor.isNativePlatform()) {
+        const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: NATIVE_AUTH_REDIRECT_URL,
+            skipBrowserRedirect: true,
+          },
+        });
+        if (oauthErr) throw oauthErr;
+        if (!data?.url) throw new Error('Could not start Google sign-in.');
+        await Browser.open({ url: data.url, presentationStyle: 'popover' });
+        return;
+      }
+
       const { error: oauthErr } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
