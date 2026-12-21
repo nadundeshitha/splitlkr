@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { generateId } from '../data/storage.js';
 import { EXPENSE_CATEGORIES } from '../data/constants.js';
 import { calculateItemizedSplit } from './splitEngine.js';
@@ -5,6 +6,8 @@ import { supabase } from '../data/supabaseClient.js';
 
 const LOCAL_GEMINI_KEY_STORAGE = 'splitlkr_gemini_key_v1';
 const VALID_CATEGORIES = new Set(EXPENSE_CATEGORIES.map((c) => c.id));
+// Inside the Android APK (`https://localhost`), route API calls to the live Vercel backend
+const API_BASE = Capacitor.isNativePlatform() ? 'https://splitlkr.vercel.app' : '';
 
 export function getSavedGeminiKey() {
   try {
@@ -66,7 +69,7 @@ export function prepareReceiptForScan(file) {
  */
 export async function checkScannerServerStatus() {
   try {
-    const res = await fetch('/api/scan-receipt', { method: 'GET' });
+    const res = await fetch(`${API_BASE}/api/scan-receipt`, { method: 'GET' });
     if (!res.ok) return { available: false, configured: false };
     const data = await res.json();
     return {
@@ -98,7 +101,7 @@ export async function scanReceiptWithGemini(scanDataUrl, { personalApiKey = '' }
     }
   }
 
-  const res = await fetch('/api/scan-receipt', {
+  const res = await fetch(`${API_BASE}/api/scan-receipt`, {
     method: 'POST',
     headers,
     body: JSON.stringify({

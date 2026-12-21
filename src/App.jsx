@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Cloud, Menu, LogOut } from 'lucide-react';
 import {
   loadAppData,
@@ -201,23 +203,51 @@ export default function App() {
     window.addEventListener('keydown', onFirstInteraction, { once: true });
     window.addEventListener('popstate', handlePopState);
 
+    // Native Android hardware Back button support inside the Capacitor APK
+    let nativeBackListener = null;
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.addListener('backButton', () => {
+        const { selectedGroupId: currentGroup, showExitConfirm: exitOpen } = stateRef.current;
+        if (exitOpen) {
+          CapacitorApp.exitApp();
+          return;
+        }
+        if (currentGroup) {
+          closeAllOverlays();
+          setSelectedGroupId(null);
+          setShowExitConfirm(false);
+          return;
+        }
+        closeAllOverlays();
+        setShowExitConfirm(true);
+      }).then((handle) => {
+        nativeBackListener = handle;
+      });
+    }
+
     return () => {
       window.removeEventListener('pointerdown', onFirstInteraction);
       window.removeEventListener('keydown', onFirstInteraction);
       window.removeEventListener('popstate', handlePopState);
+      nativeBackListener?.remove();
     };
   }, [ensureHomeGuardArmed, closeAllOverlays]);
 
   const handleStayInApp = () => {
     setShowExitConfirm(false);
-    // Runs inside a real user tap so Chrome honors this re-armed `#home` entry
-    window.history.pushState({ splitlkr: 'home' }, '', '#home');
+    if (!Capacitor.isNativePlatform()) {
+      window.history.pushState({ splitlkr: 'home' }, '', '#home');
+    }
   };
 
   const handleConfirmLeaveApp = () => {
     allowingExitRef.current = true;
     setShowExitConfirm(false);
-    window.history.back();
+    if (Capacitor.isNativePlatform()) {
+      CapacitorApp.exitApp();
+    } else {
+      window.history.back();
+    }
   };
 
   const refreshCloud = useCallback(

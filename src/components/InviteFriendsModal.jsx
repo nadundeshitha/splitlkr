@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { X, Copy, Check, MessageCircle, Link2, Users } from 'lucide-react';
 
 export default function InviteFriendsModal({ group, onClose }) {
@@ -6,7 +7,10 @@ export default function InviteFriendsModal({ group, onClose }) {
   const [copiedLink, setCopiedLink] = useState(false);
 
   const code = group.inviteCode || '------';
-  const inviteUrl = `${window.location.origin}/?join=${encodeURIComponent(code)}`;
+  const publicOrigin = Capacitor.isNativePlatform()
+    ? 'https://splitlkr.vercel.app'
+    : window.location.origin;
+  const inviteUrl = `${publicOrigin}/?join=${encodeURIComponent(code)}`;
 
   const copyText = async (text, setter) => {
     try {

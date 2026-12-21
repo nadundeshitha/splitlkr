@@ -1,0 +1,11 @@
+{
+  "appId": "online.nadundeshitha.splitlkr",
+  "appName": "SplitLKR",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0f172a"
+  }
+}

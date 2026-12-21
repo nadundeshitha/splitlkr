@@ -90,16 +90,44 @@ Carefully inspect the uploaded receipt photo and extract every purchased item ac
 
 function isAllowedOrigin(request) {
   const origin = request.headers.get('origin');
-  if (!origin) return true; // Same-origin / non-browser requests handled by auth check below
+  if (!origin) return true;
   try {
     const { hostname, protocol } = new URL(origin);
     if (hostname === 'splitlkr.vercel.app') return true;
     if (hostname.endsWith('.vercel.app') && hostname.startsWith('splitlkr-')) return true;
-    if (protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1')) return true;
+    // Allow local dev & Capacitor Android/iOS native WebView (`https://localhost`, `capacitor://localhost`)
+    if (hostname === 'localhost' || hostname === '127.0.0.1') {
+      if (protocol === 'http:' || protocol === 'https:' || protocol === 'capacitor:') return true;
+    }
     return false;
   } catch {
     return false;
   }
+}
+
+function getCorsHeaders(request) {
+  const origin = request.headers.get('origin');
+  if (!origin || !isAllowedOrigin(request)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-gemini-api-key',
+    Vary: 'Origin',
+  };
+}
+
+function jsonWithCors(request, payload, status = 200) {
+  return Response.json(payload, {
+    status,
+    headers: getCorsHeaders(request),
+  });
+}
+
+export async function OPTIONS(request) {
+  if (!isAllowedOrigin(request)) {
+    return new Response(null, { status: 403 });
+  }
+  return new Response(null, { status: 204, headers: getCorsHeaders(request) });
 }
 
 async function verifySupabaseUser(accessToken) {
@@ -178,8 +206,8 @@ async function consumeDailyQuota(supabaseUrl, supabaseKey, accessToken) {
 /**
  * GET /api/scan-receipt -> Status check (no secrets exposed)
  */
-export async function GET() {
-  return Response.json({
+export async function GET(request) {
+  return jsonWithCors(request, {
     configured: Boolean(process.env.GEMINI_API_KEY),
     requiresAuth: Boolean(process.env.GEMINI_API_KEY),
     dailyLimit: DAILY_SCAN_LIMIT,
@@ -202,7 +230,7 @@ export async function POST(request) {
     // 1. Block cross-origin abuse from third-party websites
     if (!isAllowedOrigin(request)) {
       metric('receipt.scan', 1, { outcome: 'forbidden_origin', model: GEMINI_MODEL });
-      return Response.json({ error: 'Forbidden origin.' }, { status: 403 });
+      return jsonWithCors(request, { error: 'Forbidden origin.' }, 403);
     }
 
     const headerKey = request.headers.get('x-gemini-api-key')?.trim();
@@ -212,12 +240,13 @@ export async function POST(request) {
 
     if (!apiKey) {
       metric('receipt.scan', 1, { outcome: 'unconfigured', model: GEMINI_MODEL });
-      return Response.json(
+      return jsonWithCors(
+        request,
         {
           error: 'Receipt scanning is not configured on the server yet.',
           code: 'MISSING_API_KEY',
         },
-        { status: 503 }
+        503
       );
     }
 
@@ -229,21 +258,23 @@ export async function POST(request) {
 
       if (!token) {
         metric('receipt.scan', 1, { outcome: 'unauthorized', model: GEMINI_MODEL });
-        return Response.json(
+        return jsonWithCors(
+          request,
           {
             error: 'Please sign in to scan receipts.',
             code: 'AUTH_REQUIRED',
           },
-          { status: 401 }
+          401
         );
       }
 
       const authCheck = await verifySupabaseUser(token);
       if (!authCheck.ok) {
         metric('receipt.scan', 1, { outcome: 'unauthorized', model: GEMINI_MODEL });
-        return Response.json(
+        return jsonWithCors(
+          request,
           { error: authCheck.error, code: authCheck.code },
-          { status: authCheck.status }
+          authCheck.status
         );
       }
 
@@ -257,13 +288,14 @@ export async function POST(request) {
           outcome: quotaCheck.status === 429 ? 'rate_limited' : 'quota_error',
           model: GEMINI_MODEL,
         });
-        return Response.json(
+        return jsonWithCors(
+          request,
           {
             error: quotaCheck.error,
             code: quotaCheck.code,
             quota: quotaCheck.quota,
           },
-          { status: quotaCheck.status }
+          quotaCheck.status
         );
       }
       quota = quotaCheck.quota;
@@ -273,15 +305,16 @@ export async function POST(request) {
     const body = await request.json().catch(() => null);
     if (!body || !body.imageBase64 || typeof body.imageBase64 !== 'string') {
       metric('receipt.scan', 1, { outcome: 'invalid_input', model: GEMINI_MODEL });
-      return Response.json({ error: 'Missing receipt image data.' }, { status: 400 });
+      return jsonWithCors(request, { error: 'Missing receipt image data.' }, 400);
     }
 
     const mimeType = String(body.mimeType || 'image/jpeg').toLowerCase();
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
       metric('receipt.scan', 1, { outcome: 'invalid_mime', model: GEMINI_MODEL });
-      return Response.json(
+      return jsonWithCors(
+        request,
         { error: 'Unsupported file format. Please upload a JPG, PNG, or WebP photo.' },
-        { status: 400 }
+        400
       );
     }
 
@@ -291,9 +324,10 @@ export async function POST(request) {
 
     if (!base64Data || base64Data.length < 100 || base64Data.length > 5_200_000) {
       metric('receipt.scan', 1, { outcome: 'payload_invalid_size', model: GEMINI_MODEL });
-      return Response.json(
+      return jsonWithCors(
+        request,
         { error: 'Receipt image size is invalid or too large. Try a standard phone photo.' },
-        { status: 413 }
+        413
       );
     }
 
@@ -342,7 +376,7 @@ export async function POST(request) {
           ? 'Scanner is temporarily busy. Wait a few seconds and try again.'
           : `Could not scan receipt: ${msg}`;
 
-      return Response.json({ error: friendly }, { status: geminiRes.status === 429 ? 429 : 502 });
+      return jsonWithCors(request, { error: friendly }, geminiRes.status === 429 ? 429 : 502);
     }
 
     const geminiJson = await geminiRes.json();
@@ -350,16 +384,17 @@ export async function POST(request) {
     if (!rawText) {
       console.error('[scan-receipt] Empty Gemini response:', JSON.stringify(geminiJson).slice(0, 400));
       metric('receipt.scan', 1, { outcome: 'empty_response', model: GEMINI_MODEL });
-      return Response.json(
+      return jsonWithCors(
+        request,
         { error: 'Could not read text from this photo. Try a clearer, well-lit shot.' },
-        { status: 422 }
+        422
       );
     }
 
     const parsed = JSON.parse(rawText);
     metric('receipt.scan', 1, { outcome: 'success', model: GEMINI_MODEL });
 
-    return Response.json({
+    return jsonWithCors(request, {
       result: parsed,
       model: GEMINI_MODEL,
       quota,
@@ -367,9 +402,10 @@ export async function POST(request) {
   } catch (err) {
     console.error('[scan-receipt] Unexpected error:', err);
     metric('receipt.scan', 1, { outcome: 'error', model: GEMINI_MODEL });
-    return Response.json(
+    return jsonWithCors(
+      request,
       { error: 'Unexpected error while scanning receipt. Please try again.' },
-      { status: 500 }
+      500
     );
   } finally {
     metric('receipt.scan_duration_ms', performance.now() - startedAt, { model: GEMINI_MODEL });
