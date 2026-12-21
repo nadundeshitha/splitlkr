@@ -668,6 +668,18 @@ export default function GroupDetailView({
 
       {/* TAB 4: ACTIVITY */}
       {activeTab === 'activity' && <ActivityFeed activities={activities} />}
+
+      {/* Thumb-Friendly Floating Quick-Add Button */}
+      <button
+        type="button"
+        onClick={onOpenAddExpense}
+        aria-label="Add Expense"
+        title="Add Expense"
+        className="fixed bottom-6 right-5 sm:right-8 z-30 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-600 text-white shadow-lg shadow-teal-900/30 hover:bg-teal-700 active:scale-95 transition cursor-pointer"
+        style={{ marginBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <Plus className="w-6 h-6 stroke-[2.5]" />
+      </button>
     </div>
   );
 }
