@@ -300,6 +300,76 @@ revoke all on function public.join_group_by_code(text, text, text) from public, 
 grant execute on function public.join_group_by_code(text, text, text) to authenticated;
 
 -- ============================================================
+-- PER-USER AI RECEIPT SCAN QUOTA (FREE POSTGRES RATE LIMITER)
+-- ============================================================
+create table if not exists public.receipt_scan_usage (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  scanned_at timestamptz not null default now()
+);
+
+create index if not exists idx_receipt_scan_usage_user_time
+  on public.receipt_scan_usage(user_id, scanned_at desc);
+
+alter table public.receipt_scan_usage enable row level security;
+grant select on public.receipt_scan_usage to authenticated;
+revoke all on public.receipt_scan_usage from anon;
+
+drop policy if exists "Users can view own scan usage" on public.receipt_scan_usage;
+create policy "Users can view own scan usage"
+  on public.receipt_scan_usage for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+create or replace function public.consume_receipt_scan_quota(p_daily_limit int default 15)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_used int;
+  v_limit int := greatest(1, least(coalesce(p_daily_limit, 15), 100));
+begin
+  if v_uid is null then
+    raise exception 'Authentication required.';
+  end if;
+
+  delete from public.receipt_scan_usage
+  where user_id = v_uid
+    and scanned_at < now() - interval '7 days';
+
+  select count(*)::int into v_used
+  from public.receipt_scan_usage
+  where user_id = v_uid
+    and scanned_at >= now() - interval '24 hours';
+
+  if v_used >= v_limit then
+    return jsonb_build_object(
+      'allowed', false,
+      'used', v_used,
+      'remaining', 0,
+      'limit', v_limit
+    );
+  end if;
+
+  insert into public.receipt_scan_usage (user_id)
+  values (v_uid);
+
+  return jsonb_build_object(
+    'allowed', true,
+    'used', v_used + 1,
+    'remaining', v_limit - (v_used + 1),
+    'limit', v_limit
+  );
+end;
+$$;
+
+revoke all on function public.consume_receipt_scan_quota(int) from public, anon;
+grant execute on function public.consume_receipt_scan_quota(int) to authenticated;
+
+-- ============================================================
 -- ENABLE SUPABASE REALTIME FOR LIVE SYNC ACROSS PHONES
 -- ============================================================
 do $$

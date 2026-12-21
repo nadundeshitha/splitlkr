@@ -39,6 +39,8 @@ export default function AddExpenseModal({
   group,
   existingExpense,
   startWithScan = false,
+  isSignedIn = false,
+  onOpenAuth,
   onClose,
   onSave,
 }) {
@@ -374,6 +376,8 @@ export default function AddExpenseModal({
           {!isEditing && (
             <ReceiptScannerPanel
               defaultOpen={startWithScan}
+              isSignedIn={isSignedIn}
+              onOpenAuth={onOpenAuth}
               onScanComplete={handleReceiptScanned}
               lastScanMeta={lastScanMeta}
             />

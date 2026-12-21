@@ -710,6 +710,8 @@ export default function App() {
           group={activeGroup}
           existingExpense={editingExpense}
           startWithScan={openExpenseWithScan}
+          isSignedIn={isCloudMode}
+          onOpenAuth={() => setShowAuthModal(true)}
           onClose={() => {
             setShowAddExpense(false);
             setOpenExpenseWithScan(false);

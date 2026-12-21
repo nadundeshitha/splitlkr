@@ -10,6 +10,7 @@ import {
   ChevronUp,
   ScanLine,
   Image as ImageIcon,
+  Lock,
 } from 'lucide-react';
 import {
   prepareReceiptForScan,
@@ -22,6 +23,8 @@ import { formatLKR } from '../lib/currency.js';
 
 export default function ReceiptScannerPanel({
   defaultOpen = false,
+  isSignedIn = false,
+  onOpenAuth,
   onScanComplete,
   lastScanMeta,
 }) {
@@ -29,7 +32,13 @@ export default function ReceiptScannerPanel({
   const [scanning, setScanning] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const [error, setError] = useState('');
-  const [serverStatus, setServerStatus] = useState({ checked: false, configured: false });
+  const [quotaInfo, setQuotaInfo] = useState(null);
+  const [serverStatus, setServerStatus] = useState({
+    checked: false,
+    configured: false,
+    requiresAuth: false,
+    dailyLimit: 15,
+  });
   const [showKeyBox, setShowKeyBox] = useState(false);
   const [personalKey, setPersonalKey] = useState(() => getSavedGeminiKey());
   const [keySavedToast, setKeySavedToast] = useState(false);
@@ -46,6 +55,12 @@ export default function ReceiptScannerPanel({
     };
   }, []);
 
+  const needsSignIn =
+    serverStatus.checked &&
+    serverStatus.requiresAuth &&
+    !isSignedIn &&
+    !personalKey.trim();
+
   const handleFileSelected = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -58,9 +73,11 @@ export default function ReceiptScannerPanel({
       const { scanDataUrl, thumbDataUrl } = await prepareReceiptForScan(file);
       setPreviewUrl(thumbDataUrl);
 
-      const rawResult = await scanReceiptWithGemini(scanDataUrl, {
+      const { result: rawResult, quota } = await scanReceiptWithGemini(scanDataUrl, {
         personalApiKey: personalKey,
       });
+
+      if (quota) setQuotaInfo(quota);
 
       if (!rawResult?.items?.length) {
         setError(
@@ -75,6 +92,7 @@ export default function ReceiptScannerPanel({
       if (err.code === 'MISSING_API_KEY') {
         setShowKeyBox(true);
       }
+      if (err.quota) setQuotaInfo(err.quota);
       setError(err.message || 'Could not scan receipt. Please try again.');
     } finally {
       setScanning(false);
@@ -118,7 +136,30 @@ export default function ReceiptScannerPanel({
 
       {expanded && (
         <div className="px-4 pb-4 space-y-3 border-t border-slate-200/70 dark:border-slate-700/70 pt-3">
-          {scanning ? (
+          {needsSignIn ? (
+            <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Lock className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    Sign in to scan receipts
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Includes up to {serverStatus.dailyLimit} free scans per day per account.
+                  </p>
+                </div>
+              </div>
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="shrink-0 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-700 cursor-pointer"
+                >
+                  Sign In
+                </button>
+              )}
+            </div>
+          ) : scanning ? (
             <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-3.5 flex items-center gap-3">
               {previewUrl ? (
                 <img
@@ -167,7 +208,7 @@ export default function ReceiptScannerPanel({
             </div>
           )}
 
-          {/* Scan Result Verification Badge */}
+          {/* Scan Result Verification Badge + Remaining Daily Quota */}
           {lastScanMeta && !scanning && (
             <div
               className={`rounded-xl border px-3 py-2.5 text-xs flex items-start gap-2 ${
@@ -181,7 +222,7 @@ export default function ReceiptScannerPanel({
               ) : (
                 <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               )}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-bold">
                   {lastScanMeta.isExactMatch
                     ? `Matched bill total (${formatLKR(lastScanMeta.printedTotal)})`
@@ -191,6 +232,7 @@ export default function ReceiptScannerPanel({
                 </p>
                 <p className="text-[11px] opacity-85 mt-0.5">
                   Tap names on each item below to choose who shared it.
+                  {quotaInfo && ` • ${quotaInfo.remaining}/${quotaInfo.limit} scans left today`}
                 </p>
               </div>
             </div>

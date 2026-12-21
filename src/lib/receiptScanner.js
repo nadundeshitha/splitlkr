@@ -1,6 +1,7 @@
 import { generateId } from '../data/storage.js';
 import { EXPENSE_CATEGORIES } from '../data/constants.js';
 import { calculateItemizedSplit } from './splitEngine.js';
+import { supabase } from '../data/supabaseClient.js';
 
 const LOCAL_GEMINI_KEY_STORAGE = 'splitlkr_gemini_key_v1';
 const VALID_CATEGORIES = new Set(EXPENSE_CATEGORIES.map((c) => c.id));
@@ -71,6 +72,8 @@ export async function checkScannerServerStatus() {
     return {
       available: true,
       configured: Boolean(data.configured),
+      requiresAuth: Boolean(data.requiresAuth),
+      dailyLimit: Number(data.dailyLimit) || 15,
       model: data.model || 'gemini-3.5-flash-lite',
     };
   } catch {
@@ -79,13 +82,20 @@ export async function checkScannerServerStatus() {
 }
 
 /**
- * Send optimized receipt image to our secure `/api/scan-receipt` Vercel Function.
+ * Send optimized receipt image to our protected `/api/scan-receipt` Vercel Function.
+ * Automatically attaches the signed-in user's Supabase JWT for auth & daily quota tracking.
  */
 export async function scanReceiptWithGemini(scanDataUrl, { personalApiKey = '' } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   const key = (personalApiKey || getSavedGeminiKey()).trim();
   if (key) {
     headers['x-gemini-api-key'] = key;
+  } else if (supabase) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData?.session?.access_token;
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
   }
 
   const res = await fetch('/api/scan-receipt', {
@@ -97,11 +107,10 @@ export async function scanReceiptWithGemini(scanDataUrl, { personalApiKey = '' }
     }),
   });
 
-  // In plain local `vite dev` (without `vercel dev`), `/api/scan-receipt` returns 404 or index.html
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     throw new Error(
-      'Server scanner endpoint is only available on your live Vercel deployment (or via `vercel dev`).'
+      'Receipt scanner is only available on the live deployed app (or via `vercel dev`).'
     );
   }
 
@@ -109,10 +118,11 @@ export async function scanReceiptWithGemini(scanDataUrl, { personalApiKey = '' }
   if (!res.ok) {
     const err = new Error(data.error || 'Failed to scan receipt.');
     err.code = data.code;
+    err.quota = data.quota;
     throw err;
   }
 
-  return data.result;
+  return { result: data.result, quota: data.quota || null };
 }
 
 /**
